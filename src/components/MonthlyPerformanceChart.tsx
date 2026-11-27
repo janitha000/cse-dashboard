@@ -56,6 +56,7 @@ export function MonthlyPerformanceChart({
         organicGrowth: Math.round(r.organicGrowth),
         organicGrowthPct: Number(r.organicGrowthPct.toFixed(2)),
         cumulativeGrowth: Math.round(r.cumulativeGrowth),
+        netCapitalFlow: Math.round(r.netCapitalFlow),
         dividends: Math.round(r.dividends),
         realizedGain: Math.round(r.realizedGain),
         netCashReturn: Math.round(r.netCashReturn),
@@ -207,6 +208,9 @@ export function MonthlyPerformanceChart({
                         >
                           ({formatPct(row.organicGrowthPct)})
                         </span>
+                      </p>
+                      <p className="text-[11px] text-[#8A94A6] mt-0.5 tabular-nums">
+                        Net Flow: {formatSignedLKR(row.netCapitalFlow, compact)}
                       </p>
                       <p className="text-[11px] text-[#8A94A6] mt-0.5 tabular-nums">
                         Cumulative: {formatSignedLKR(row.cumulativeGrowth, compact)}

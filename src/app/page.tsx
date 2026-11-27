@@ -1,17 +1,22 @@
 import { getStocksDataReadOnly } from "@/lib/kv";
+import { getSheetTransactionsReadOnly } from "@/lib/sheets";
 import { PortfolioCockpit } from "@/components/PortfolioCockpit";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const { data, source, fetchedAt, warning } = await getStocksDataReadOnly();
+  const [kvResult, sheetResult] = await Promise.all([
+    getStocksDataReadOnly(),
+    getSheetTransactionsReadOnly(),
+  ]);
 
   return (
     <PortfolioCockpit
-      rawData={data}
-      source={source}
-      fetchedAt={fetchedAt}
-      warning={warning}
+      rawData={kvResult.data}
+      sheetFlows={sheetResult.flows}
+      source={kvResult.source}
+      fetchedAt={kvResult.fetchedAt}
+      warning={kvResult.warning}
     />
   );
 }

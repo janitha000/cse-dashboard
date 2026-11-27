@@ -12,6 +12,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { DataSourceMode, StocksDBState } from "@/lib/types";
+import type { MonthlySheetFlow } from "@/lib/sheets";
 import { buildPortfolioOverview, getAvailableFYs } from "@/lib/analytics";
 import { formatLKR, formatPct, formatSignedLKR } from "@/lib/format";
 import { KpiCard } from "./KpiCard";
@@ -22,6 +23,7 @@ import { HighlightsPanel } from "./HighlightsPanel";
 
 interface PortfolioCockpitProps {
   rawData: StocksDBState;
+  sheetFlows?: Record<string, MonthlySheetFlow>;
   source: DataSourceMode;
   fetchedAt: string;
   warning?: string;
@@ -29,6 +31,7 @@ interface PortfolioCockpitProps {
 
 export function PortfolioCockpit({
   rawData,
+  sheetFlows = {},
   source,
   warning,
 }: PortfolioCockpitProps) {
@@ -41,8 +44,8 @@ export function PortfolioCockpit({
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
   const overview = useMemo(
-    () => buildPortfolioOverview(rawData, selectedFY),
-    [rawData, selectedFY]
+    () => buildPortfolioOverview(rawData, selectedFY, sheetFlows),
+    [rawData, selectedFY, sheetFlows]
   );
 
   const handleRefresh = () => {

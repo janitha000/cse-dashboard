@@ -4,6 +4,7 @@ import type {
   StockRealizedGain,
   StockDividendGain,
 } from "./types";
+import type { MonthlySheetFlow } from "./sheets";
 
 const MONTH_NAME_TO_NUM: Record<string, string> = {
   Jan: "01",
@@ -170,7 +171,8 @@ export function getAvailableFYs(data: StocksDBState): string[] {
 
 export function buildPortfolioOverview(
   data: StocksDBState,
-  selectedFY: string // "ALL" or e.g. "2026/2027"
+  selectedFY: string, // "ALL" or e.g. "2026/2027"
+  sheetFlows: Record<string, MonthlySheetFlow> = {}
 ): PortfolioOverviewData {
   const availableFYs = getAvailableFYs(data);
 
@@ -304,14 +306,23 @@ export function buildPortfolioOverview(
         ? (unrealizedGain / investedCost) * 100
         : 0;
 
-    // Capital flows in this month
+    // Capital flows in this month:
+    // Prefer authoritative Google Sheets "Transactions" tab when available for this month,
+    // otherwise fall back to Vault's capitalTransactions.
+    const sheetFlow = sheetFlows[ym];
     const txsInMonth = capitalTxs.filter((tx) => tx.date.startsWith(ym));
-    const totalAdded = txsInMonth
-      .filter((tx) => tx.type === "BUY")
-      .reduce((s, tx) => s + tx.amount, 0);
-    const totalSold = txsInMonth
-      .filter((tx) => tx.type === "SELL")
-      .reduce((s, tx) => s + tx.amount, 0);
+    const hasExplicitFlow = sheetFlow !== undefined || txsInMonth.length > 0;
+
+    const totalAdded = sheetFlow
+      ? sheetFlow.totalAdded
+      : txsInMonth
+          .filter((tx) => tx.type === "BUY")
+          .reduce((s, tx) => s + tx.amount, 0);
+    const totalSold = sheetFlow
+      ? sheetFlow.totalSold
+      : txsInMonth
+          .filter((tx) => tx.type === "SELL")
+          .reduce((s, tx) => s + tx.amount, 0);
     const netCapitalFlow = totalAdded - totalSold;
 
     // Organic monthly growth: (End Value - Start Value) - Net Capital Flow
@@ -325,7 +336,7 @@ export function buildPortfolioOverview(
     let organicGrowth = 0;
     let organicGrowthPct = 0;
     if (hasValuation && startVal > 0) {
-      if (prevEndTotalVal > 0 && txsInMonth.length > 0) {
+      if (prevEndTotalVal > 0 && hasExplicitFlow) {
         organicGrowth = totalAccountValue - startVal - netCapitalFlow;
       } else if (prevEndTotalVal > 0) {
         const impliedFlow =
