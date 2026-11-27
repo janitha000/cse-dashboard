@@ -67,6 +67,14 @@ export function normalizePeriodToYM(period: string): string | null {
   return null;
 }
 
+/**
+ * Normalizes CSE tickers so "CTC" and "CTC.N0000" merge into "CTC",
+ * while keeping distinct share classes like ".X0000" separate.
+ */
+function normalizeDividendTicker(raw: string): string {
+  return raw.trim().toUpperCase().replace(/\.N\d+$/i, "");
+}
+
 export type MonthlyOverviewRow = {
   yearMonth: string; // "YYYY-MM"
   label: string; // "Nov '26"
@@ -426,15 +434,10 @@ export function buildPortfolioOverview(
   // Also index dividendGains invested amounts by normalized ticker for cost fallback
   const divGainsCostByTicker = new Map<string, number>();
   scopedDivGains.forEach((g) => {
-    const key = g.stock.toUpperCase();
-    const short = key.split(".")[0];
+    const key = normalizeDividendTicker(g.stock);
     divGainsCostByTicker.set(
       key,
       Math.max(divGainsCostByTicker.get(key) || 0, g.totalAmount)
-    );
-    divGainsCostByTicker.set(
-      short,
-      Math.max(divGainsCostByTicker.get(short) || 0, g.totalAmount)
     );
   });
 
@@ -447,7 +450,7 @@ export function buildPortfolioOverview(
     >();
 
     scopedDividends.forEach((d) => {
-      const key = d.security.trim().toUpperCase();
+      const key = normalizeDividendTicker(d.security);
       const ym = fyMonthToYearMonth(d.financialYear, d.month);
       const cur = groups.get(key) || { total: 0, count: 0, latestYM: ym };
       cur.total += d.amount;
@@ -460,14 +463,9 @@ export function buildPortfolioOverview(
 
     dividendStocks = Array.from(groups.entries())
       .map(([security, info]) => {
-        const short = security.split(".")[0];
-
         // Match Vault's fyYieldData cost lookup: snapshot at latest dividend month, else latest snapshot containing the security
         const snapsWithSec = scopedSnapshots.filter((s) =>
-          s.holdings.some((h) => {
-            const hSec = h.security.toUpperCase();
-            return hSec === security || hSec.split(".")[0] === short;
-          })
+          s.holdings.some((h) => normalizeDividendTicker(h.security) === security)
         );
 
         let investedBase = 0;
@@ -475,18 +473,14 @@ export function buildPortfolioOverview(
           const targetSnap =
             snapsWithSec.find((s) => s.yearMonth === info.latestYM) ||
             snapsWithSec[snapsWithSec.length - 1];
-          const holding = targetSnap.holdings.find((h) => {
-            const hSec = h.security.toUpperCase();
-            return hSec === security || hSec.split(".")[0] === short;
-          });
+          const holding = targetSnap.holdings.find(
+            (h) => normalizeDividendTicker(h.security) === security
+          );
           if (holding) investedBase = holding.totalCost;
         }
 
         if (investedBase <= 0) {
-          investedBase =
-            divGainsCostByTicker.get(security) ||
-            divGainsCostByTicker.get(short) ||
-            0;
+          investedBase = divGainsCostByTicker.get(security) || 0;
         }
 
         const grossYieldPct =
@@ -509,7 +503,7 @@ export function buildPortfolioOverview(
   } else if (scopedDivGains.length > 0) {
     const groups = new Map<string, StockDividendGain[]>();
     scopedDivGains.forEach((g) => {
-      const key = g.stock.toUpperCase();
+      const key = normalizeDividendTicker(g.stock);
       const arr = groups.get(key) || [];
       arr.push(g);
       groups.set(key, arr);
