@@ -208,12 +208,12 @@ export function PortfolioCockpit({
             label="Total Dividends"
             value={formatLKR(kpis.totalDividends, compact)}
             deltaText={
-              kpis.netDividendYieldPct > 0
-                ? `${formatPct(kpis.netDividendYieldPct, false)} net`
+              kpis.grossDividendYieldPct > 0
+                ? `${formatPct(kpis.grossDividendYieldPct, false)} yield`
                 : undefined
             }
             deltaPositive={true}
-            subtitle={`Gross ${formatPct(kpis.grossDividendYieldPct, false)} · ${kpis.dividendPayoutCount} ${kpis.dividendPayoutCount === 1 ? "payout" : "payouts"} (15% tax)`}
+            subtitle={`${kpis.dividendPayoutCount} ${kpis.dividendPayoutCount === 1 ? "payout" : "payouts"} across ${overview.dividendStocks.length} stocks`}
             tone="violet"
             icon={<Coins className="w-5 h-5" />}
           />

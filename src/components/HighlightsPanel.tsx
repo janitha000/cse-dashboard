@@ -34,7 +34,7 @@ export function HighlightsPanel({
           </h2>
           <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
             {tab === "dividends"
-              ? "Gross & net yield after 15% withholding tax"
+              ? "Total dividend payouts & yield on cost"
               : "Prorated cost basis & annualized returns"}
           </p>
         </div>
@@ -72,8 +72,8 @@ export function HighlightsPanel({
               <tr className="text-[11px] font-medium text-[#8A94A6]">
                 <th className="py-2.5 pl-5 pr-3">Stock</th>
                 <th className="py-2.5 px-3 text-right">Total Div</th>
-                <th className="py-2.5 px-3 text-right">Gross %</th>
-                <th className="py-2.5 pl-3 pr-5 text-right">Net %</th>
+                <th className="py-2.5 px-3 text-right">Share</th>
+                <th className="py-2.5 pl-3 pr-5 text-right">Yield %</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0F2F7] text-[12.5px]">
@@ -107,14 +107,12 @@ export function HighlightsPanel({
                       {formatLKR(s.totalDividend, compact)}
                     </td>
                     <td className="py-3 px-3 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
-                      {s.grossYieldPct > 0
-                        ? formatPct(s.grossYieldPct, false)
-                        : "—"}
+                      {formatPct(s.sharePct, false)}
                     </td>
                     <td className="py-3 pl-3 pr-5 text-right tabular-nums whitespace-nowrap">
-                      {s.netYieldPct > 0 ? (
+                      {s.grossYieldPct > 0 ? (
                         <span className="inline-flex items-center rounded-md bg-[#F3F0FF] px-2 py-0.5 text-[11px] font-semibold text-[#6741D9]">
-                          {formatPct(s.netYieldPct, false)}
+                          {formatPct(s.grossYieldPct, false)}
                         </span>
                       ) : (
                         <span className="text-[#C1C9DB]">—</span>

@@ -138,7 +138,7 @@ export function CashReturnCard({
           <span className="text-[11.5px] font-semibold text-[#1A1D29]">
             Top Dividend Payers
           </span>
-          <span className="text-[10.5px] text-[#8A94A6]">Net Yield (15% tax)</span>
+          <span className="text-[10.5px] text-[#8A94A6]">Yield %</span>
         </div>
 
         {top5.length === 0 ? (
@@ -154,9 +154,9 @@ export function CashReturnCard({
                   <span className="font-medium text-[#1A1D29]">
                     {formatLKR(stock.totalDividend, compact)}
                   </span>
-                  {stock.netYieldPct > 0 && (
+                  {stock.grossYieldPct > 0 && (
                     <span className="rounded bg-[#F3F0FF] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#6741D9]">
-                      {formatPct(stock.netYieldPct, false)}
+                      {formatPct(stock.grossYieldPct, false)}
                     </span>
                   )}
                 </div>

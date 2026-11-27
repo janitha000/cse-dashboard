@@ -272,9 +272,6 @@ export function MonthlyPerformanceChart({
                       <p className="font-bold text-[#6741D9] tabular-nums">
                         {formatLKR(val, compact)}
                       </p>
-                      <p className="text-[11px] text-[#8A94A6] mt-0.5 tabular-nums">
-                        Net (after 15% tax): {formatLKR(val * 0.85, compact)}
-                      </p>
                     </div>
                   );
                 }}
