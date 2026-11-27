@@ -1,8 +1,19 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { MonthlyOverviewRow } from "@/lib/analytics";
 import { formatLKR, formatPct, formatSignedLKR } from "@/lib/format";
+
+type SortKey =
+  | "yearMonth"
+  | "portfolioValue"
+  | "organicGrowth"
+  | "realizedGain"
+  | "dividends"
+  | "netCashReturn";
+
+type SortDir = "asc" | "desc";
 
 interface MonthlyBreakdownTableProps {
   rows: MonthlyOverviewRow[];
@@ -13,7 +24,42 @@ export function MonthlyBreakdownTable({
   rows,
   compact,
 }: MonthlyBreakdownTableProps) {
-  const reversed = [...rows].reverse();
+  const [sortKey, setSortKey] = useState<SortKey>("yearMonth");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortKey(key);
+      setSortDir("desc");
+    }
+  };
+
+  const sortedRows = useMemo(() => {
+    const copy = [...rows];
+    copy.sort((a, b) => {
+      if (sortKey === "yearMonth") {
+        const cmp = a.yearMonth.localeCompare(b.yearMonth);
+        return sortDir === "asc" ? cmp : -cmp;
+      }
+      const valA = a[sortKey];
+      const valB = b[sortKey];
+      return sortDir === "asc" ? valA - valB : valB - valA;
+    });
+    return copy;
+  }, [rows, sortKey, sortDir]);
+
+  const SortIcon = ({ col }: { col: SortKey }) => {
+    if (sortKey !== col) {
+      return <ArrowUpDown className="w-3 h-3 text-[#C1C9DB]" />;
+    }
+    return sortDir === "desc" ? (
+      <ArrowDown className="w-3 h-3 text-[#3B5BDB]" />
+    ) : (
+      <ArrowUp className="w-3 h-3 text-[#3B5BDB]" />
+    );
+  };
 
   return (
     <div className="beta-card flex flex-col overflow-hidden">
@@ -35,16 +81,90 @@ export function MonthlyBreakdownTable({
         <table className="w-full text-left border-collapse">
           <thead className="sticky top-0 bg-white z-10 border-b border-[#F0F2F7]">
             <tr className="text-[11px] font-medium text-[#8A94A6]">
-              <th className="py-2.5 pl-5 pr-3">Month</th>
-              <th className="py-2.5 px-3 text-right">Portfolio Val</th>
-              <th className="py-2.5 px-3 text-right">Organic Growth</th>
-              <th className="py-2.5 px-3 text-right">Realized</th>
-              <th className="py-2.5 px-3 text-right">Dividends</th>
-              <th className="py-2.5 pl-3 pr-5 text-right">Net Cash</th>
+              <th className="py-2.5 pl-5 pr-3">
+                <button
+                  type="button"
+                  onClick={() => handleSort("yearMonth")}
+                  className={`inline-flex items-center gap-1 hover:text-[#1A1D29] transition-colors ${
+                    sortKey === "yearMonth" ? "text-[#3B5BDB] font-semibold" : ""
+                  }`}
+                >
+                  Month
+                  <SortIcon col="yearMonth" />
+                </button>
+              </th>
+              <th className="py-2.5 px-3 text-right">
+                <button
+                  type="button"
+                  onClick={() => handleSort("portfolioValue")}
+                  className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                    sortKey === "portfolioValue"
+                      ? "text-[#3B5BDB] font-semibold"
+                      : ""
+                  }`}
+                >
+                  Portfolio Val
+                  <SortIcon col="portfolioValue" />
+                </button>
+              </th>
+              <th className="py-2.5 px-3 text-right">
+                <button
+                  type="button"
+                  onClick={() => handleSort("organicGrowth")}
+                  className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                    sortKey === "organicGrowth"
+                      ? "text-[#3B5BDB] font-semibold"
+                      : ""
+                  }`}
+                >
+                  Organic Growth
+                  <SortIcon col="organicGrowth" />
+                </button>
+              </th>
+              <th className="py-2.5 px-3 text-right">
+                <button
+                  type="button"
+                  onClick={() => handleSort("realizedGain")}
+                  className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                    sortKey === "realizedGain"
+                      ? "text-[#3B5BDB] font-semibold"
+                      : ""
+                  }`}
+                >
+                  Realized
+                  <SortIcon col="realizedGain" />
+                </button>
+              </th>
+              <th className="py-2.5 px-3 text-right">
+                <button
+                  type="button"
+                  onClick={() => handleSort("dividends")}
+                  className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                    sortKey === "dividends" ? "text-[#3B5BDB] font-semibold" : ""
+                  }`}
+                >
+                  Dividends
+                  <SortIcon col="dividends" />
+                </button>
+              </th>
+              <th className="py-2.5 pl-3 pr-5 text-right">
+                <button
+                  type="button"
+                  onClick={() => handleSort("netCashReturn")}
+                  className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                    sortKey === "netCashReturn"
+                      ? "text-[#3B5BDB] font-semibold"
+                      : ""
+                  }`}
+                >
+                  Net Cash
+                  <SortIcon col="netCashReturn" />
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F0F2F7] text-[12.5px]">
-            {reversed.length === 0 ? (
+            {sortedRows.length === 0 ? (
               <tr>
                 <td
                   colSpan={6}
@@ -54,7 +174,7 @@ export function MonthlyBreakdownTable({
                 </td>
               </tr>
             ) : (
-              reversed.map((row) => (
+              sortedRows.map((row) => (
                 <tr
                   key={row.yearMonth}
                   className="hover:bg-[#F9FAFD] transition-colors"

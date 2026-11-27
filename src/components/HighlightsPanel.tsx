@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type {
   ComputedDividendStock,
   ComputedRealizedTrade,
@@ -11,6 +12,10 @@ import {
   formatShortDate,
   formatSignedLKR,
 } from "@/lib/format";
+
+type DivSortKey = "totalDividend" | "sharePct" | "grossYieldPct";
+type RealizedSortKey = "sellDate" | "absoluteGain" | "returnPct" | "annualPct";
+type SortDir = "asc" | "desc";
 
 interface HighlightsPanelProps {
   dividendStocks: ComputedDividendStock[];
@@ -24,6 +29,63 @@ export function HighlightsPanel({
   compact,
 }: HighlightsPanelProps) {
   const [tab, setTab] = useState<"dividends" | "realized">("dividends");
+
+  const [divSortKey, setDivSortKey] = useState<DivSortKey>("totalDividend");
+  const [divSortDir, setDivSortDir] = useState<SortDir>("desc");
+
+  const [realSortKey, setRealSortKey] = useState<RealizedSortKey>("sellDate");
+  const [realSortDir, setRealSortDir] = useState<SortDir>("desc");
+
+  const handleDivSort = (key: DivSortKey) => {
+    if (divSortKey === key) {
+      setDivSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setDivSortKey(key);
+      setDivSortDir("desc");
+    }
+  };
+
+  const handleRealSort = (key: RealizedSortKey) => {
+    if (realSortKey === key) {
+      setRealSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setRealSortKey(key);
+      setRealSortDir("desc");
+    }
+  };
+
+  const sortedDividends = useMemo(() => {
+    const copy = [...dividendStocks];
+    copy.sort((a, b) => {
+      const valA = a[divSortKey];
+      const valB = b[divSortKey];
+      return divSortDir === "asc" ? valA - valB : valB - valA;
+    });
+    return copy;
+  }, [dividendStocks, divSortKey, divSortDir]);
+
+  const sortedRealized = useMemo(() => {
+    const copy = [...realizedTrades];
+    copy.sort((a, b) => {
+      if (realSortKey === "sellDate") {
+        const cmp = a.sellDate.localeCompare(b.sellDate);
+        return realSortDir === "asc" ? cmp : -cmp;
+      }
+      const valA = a[realSortKey];
+      const valB = b[realSortKey];
+      return realSortDir === "asc" ? valA - valB : valB - valA;
+    });
+    return copy;
+  }, [realizedTrades, realSortKey, realSortDir]);
+
+  const renderIcon = (active: boolean, dir: SortDir) => {
+    if (!active) return <ArrowUpDown className="w-3 h-3 text-[#C1C9DB]" />;
+    return dir === "desc" ? (
+      <ArrowDown className="w-3 h-3 text-[#3B5BDB]" />
+    ) : (
+      <ArrowUp className="w-3 h-3 text-[#3B5BDB]" />
+    );
+  };
 
   return (
     <div className="beta-card flex flex-col overflow-hidden">
@@ -71,13 +133,52 @@ export function HighlightsPanel({
             <thead className="sticky top-0 bg-white z-10 border-b border-[#F0F2F7]">
               <tr className="text-[11px] font-medium text-[#8A94A6]">
                 <th className="py-2.5 pl-5 pr-3">Stock</th>
-                <th className="py-2.5 px-3 text-right">Total Div</th>
-                <th className="py-2.5 px-3 text-right">Share</th>
-                <th className="py-2.5 pl-3 pr-5 text-right">Yield %</th>
+                <th className="py-2.5 px-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleDivSort("totalDividend")}
+                    className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                      divSortKey === "totalDividend"
+                        ? "text-[#3B5BDB] font-semibold"
+                        : ""
+                    }`}
+                  >
+                    Total Div
+                    {renderIcon(divSortKey === "totalDividend", divSortDir)}
+                  </button>
+                </th>
+                <th className="py-2.5 px-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleDivSort("sharePct")}
+                    className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                      divSortKey === "sharePct"
+                        ? "text-[#3B5BDB] font-semibold"
+                        : ""
+                    }`}
+                  >
+                    Share
+                    {renderIcon(divSortKey === "sharePct", divSortDir)}
+                  </button>
+                </th>
+                <th className="py-2.5 pl-3 pr-5 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleDivSort("grossYieldPct")}
+                    className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                      divSortKey === "grossYieldPct"
+                        ? "text-[#3B5BDB] font-semibold"
+                        : ""
+                    }`}
+                  >
+                    Yield %
+                    {renderIcon(divSortKey === "grossYieldPct", divSortDir)}
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0F2F7] text-[12.5px]">
-              {dividendStocks.length === 0 ? (
+              {sortedDividends.length === 0 ? (
                 <tr>
                   <td
                     colSpan={4}
@@ -87,7 +188,7 @@ export function HighlightsPanel({
                   </td>
                 </tr>
               ) : (
-                dividendStocks.map((s) => (
+                sortedDividends.map((s) => (
                   <tr
                     key={s.stock}
                     className="hover:bg-[#F9FAFD] transition-colors"
@@ -127,14 +228,66 @@ export function HighlightsPanel({
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 bg-white z-10 border-b border-[#F0F2F7]">
               <tr className="text-[11px] font-medium text-[#8A94A6]">
-                <th className="py-2.5 pl-5 pr-3">Stock</th>
-                <th className="py-2.5 px-3 text-right">Gain / Loss</th>
-                <th className="py-2.5 px-3 text-right">Return</th>
-                <th className="py-2.5 pl-3 pr-5 text-right">Annual %</th>
+                <th className="py-2.5 pl-5 pr-3">
+                  <button
+                    type="button"
+                    onClick={() => handleRealSort("sellDate")}
+                    className={`inline-flex items-center gap-1 hover:text-[#1A1D29] transition-colors ${
+                      realSortKey === "sellDate"
+                        ? "text-[#3B5BDB] font-semibold"
+                        : ""
+                    }`}
+                  >
+                    Stock
+                    {renderIcon(realSortKey === "sellDate", realSortDir)}
+                  </button>
+                </th>
+                <th className="py-2.5 px-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleRealSort("absoluteGain")}
+                    className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                      realSortKey === "absoluteGain"
+                        ? "text-[#3B5BDB] font-semibold"
+                        : ""
+                    }`}
+                  >
+                    Gain / Loss
+                    {renderIcon(realSortKey === "absoluteGain", realSortDir)}
+                  </button>
+                </th>
+                <th className="py-2.5 px-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleRealSort("returnPct")}
+                    className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                      realSortKey === "returnPct"
+                        ? "text-[#3B5BDB] font-semibold"
+                        : ""
+                    }`}
+                  >
+                    Return
+                    {renderIcon(realSortKey === "returnPct", realSortDir)}
+                  </button>
+                </th>
+                <th className="py-2.5 pl-3 pr-5 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleRealSort("annualPct")}
+                    className={`inline-flex items-center justify-end gap-1 hover:text-[#1A1D29] transition-colors ${
+                      realSortKey === "annualPct"
+                        ? "text-[#3B5BDB] font-semibold"
+                        : ""
+                    }`}
+                  >
+                    Annual %
+                    {renderIcon(realSortKey === "annualPct", realSortDir)}
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0F2F7] text-[12.5px]">
-              {realizedTrades.length === 0 ? (
+              {sortedRealized.length === 0 ? (
                 <tr>
                   <td
                     colSpan={4}
@@ -144,7 +297,7 @@ export function HighlightsPanel({
                   </td>
                 </tr>
               ) : (
-                realizedTrades.map((t) => (
+                sortedRealized.map((t) => (
                   <tr
                     key={t.id}
                     className="hover:bg-[#F9FAFD] transition-colors"
