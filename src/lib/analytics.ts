@@ -71,9 +71,10 @@ export type MonthlyOverviewRow = {
   label: string; // "Nov '26"
   monthShort: string; // "Nov"
   financialYear: string; // "2026/2027"
-  portfolioValue: number;
+  portfolioValue: number; // Market value (matches Vault snap.portfolioValue)
+  cashAvailable: number;
   investedCost: number;
-  unrealizedGain: number;
+  unrealizedGain: number; // (portfolioValue + cashAvailable) - investedCost (exact Vault formula)
   unrealizedGainPct: number;
   organicGrowth: number;
   organicGrowthPct: number;
@@ -116,6 +117,7 @@ export type PortfolioOverviewData = {
   asOfLabel: string;
   kpis: {
     portfolioValue: number;
+    cashAvailable: number;
     investedCost: number;
     unrealizedGain: number;
     unrealizedGainPct: number;
@@ -186,7 +188,7 @@ export function buildPortfolioOverview(
   const capitalTxs = data.capitalTransactions || [];
   const monthlyMetrics = data.monthlyMetrics || [];
 
-  // 2. Map realized trades with exact prorated cost & annualized return
+  // 2. Map realized trades with exact prorated cost & annualized return (matches RealizedGainsDashboard.tsx)
   const allRealizedTrades: ComputedRealizedTrade[] = (
     data.realizedGains || []
   ).map((g) => {
@@ -237,7 +239,7 @@ export function buildPortfolioOverview(
 
   const allYMs = Array.from(ymSet).sort();
 
-  // Build maps for fast lookup
+  // Fast lookup maps
   const snapByYM = new Map<string, StockSnapshot & { yearMonth: string }>();
   sortedSnapshots.forEach((s) => snapByYM.set(s.yearMonth, s));
 
@@ -261,9 +263,13 @@ export function buildPortfolioOverview(
     );
   });
 
-  // 4. Compute full chronological monthly series first (so prior-month values work across FY boundaries)
-  let prevEndMV = 0;
-  let runningCumulativeGrowth = 0;
+  // Use realizedGains ledger consistently across KPIs, charts, and monthly breakdown
+  // when trades exist; only fall back to monthlyMetrics.realizedGain if no ledger trades exist at all.
+  const hasRealizedLedger = allRealizedTrades.length > 0;
+
+  // 4. Compute full chronological monthly series (prior-month continuity across FY boundaries)
+  let prevEndTotalVal = 0;
+  let prevInvestedCost = 0;
 
   const fullMonthlyRows: MonthlyOverviewRow[] = allYMs.map((ym) => {
     const fy = yearMonthToFY(ym);
@@ -271,24 +277,28 @@ export function buildPortfolioOverview(
     const metric = metricByYM.get(ym);
     const dailyInMonth = sortedDaily.filter((p) => p.date.startsWith(ym));
 
-    // End-of-month market value (prefer dailyPoints -> snapshot -> monthlyMetrics)
+    // Authoritative Month-End Portfolio Value:
+    // Prefer Month-End Snapshot (matches Vault StocksDashboard) -> dailyPoints -> monthlyMetrics
     let portfolioValue = 0;
+    let cashAvailable = 0;
     let hasValuation = false;
-    if (dailyInMonth.length > 0) {
-      portfolioValue = dailyInMonth[dailyInMonth.length - 1].portfolio_value;
-      hasValuation = true;
-    } else if (snap && snap.portfolioValue > 0) {
+    if (snap && snap.portfolioValue > 0) {
       portfolioValue = snap.portfolioValue;
+      cashAvailable = snap.cashAvailable || 0;
+      hasValuation = true;
+    } else if (dailyInMonth.length > 0) {
+      portfolioValue = dailyInMonth[dailyInMonth.length - 1].portfolio_value;
       hasValuation = true;
     } else if (metric?.totalValue != null && metric.totalValue > 0) {
       portfolioValue = metric.totalValue;
       hasValuation = true;
     }
 
-    const investedCost =
-      snap?.totalCost ?? metric?.invested ?? 0;
+    const investedCost = snap?.totalCost ?? metric?.invested ?? 0;
 
-    const unrealizedGain = hasValuation ? portfolioValue - investedCost : 0;
+    // Exact Vault StocksDashboard formula: (portfolioValue + cashAvailable) - totalCost
+    const totalAccountValue = portfolioValue + cashAvailable;
+    const unrealizedGain = hasValuation ? totalAccountValue - investedCost : 0;
     const unrealizedGainPct =
       hasValuation && investedCost > 0
         ? (unrealizedGain / investedCost) * 100
@@ -304,56 +314,44 @@ export function buildPortfolioOverview(
       .reduce((s, tx) => s + tx.amount, 0);
     const netCapitalFlow = totalAdded - totalSold;
 
-    // Organic monthly growth: (End MV - Start MV) - Net Capital Flow
-    let startMV = prevEndMV;
-    if (startMV <= 0) {
-      if (dailyInMonth.length > 0) {
-        startMV = dailyInMonth[0].portfolio_value;
-      } else if (investedCost > 0) {
-        startMV = investedCost;
-      }
-    }
+    // Organic monthly growth: (End Value - Start Value) - Net Capital Flow
+    const startVal =
+      prevEndTotalVal > 0
+        ? prevEndTotalVal
+        : dailyInMonth.length > 0
+          ? dailyInMonth[0].portfolio_value
+          : investedCost;
 
     let organicGrowth = 0;
     let organicGrowthPct = 0;
-    if (hasValuation && startMV > 0) {
-      // If we have capital transactions OR a prior month MV, compute true organic growth.
-      // When no capitalTransactions were logged for older months, fall back to delta of unrealized gain (MoM market gain).
-      if (prevEndMV > 0 && txsInMonth.length > 0) {
-        organicGrowth = portfolioValue - startMV - netCapitalFlow;
-      } else if (prevEndMV > 0) {
-        // Estimate net flow from change in invested cost when explicit capitalTransactions are absent
-        const prevSnap = sortedSnapshots
-          .filter((s) => s.yearMonth < ym)
-          .slice(-1)[0];
-        const prevCost = prevSnap?.totalCost ?? 0;
+    if (hasValuation && startVal > 0) {
+      if (prevEndTotalVal > 0 && txsInMonth.length > 0) {
+        organicGrowth = totalAccountValue - startVal - netCapitalFlow;
+      } else if (prevEndTotalVal > 0) {
         const impliedFlow =
-          investedCost > 0 && prevCost > 0 ? investedCost - prevCost : 0;
-        organicGrowth = portfolioValue - startMV - impliedFlow;
+          investedCost > 0 && prevInvestedCost > 0
+            ? investedCost - prevInvestedCost
+            : 0;
+        organicGrowth = totalAccountValue - startVal - impliedFlow;
       } else {
-        organicGrowth = portfolioValue - investedCost;
+        organicGrowth = unrealizedGain;
       }
-      organicGrowthPct = (organicGrowth / startMV) * 100;
+      organicGrowthPct = (organicGrowth / startVal) * 100;
     }
 
     if (hasValuation) {
-      prevEndMV = portfolioValue;
+      prevEndTotalVal = totalAccountValue;
+      if (investedCost > 0) prevInvestedCost = investedCost;
     }
 
-    // Realized gain for this month (prefer monthlyMetrics realizedGain + payOut if recorded, else realizedGains ledger)
-    const ledgerRealized = realizedByYM.get(ym) || 0;
-    const metricRealized =
-      metric?.realizedGain != null || metric?.payOut != null
-        ? (metric.realizedGain ?? 0) + (metric.payOut ?? 0)
-        : null;
-    const realizedGain =
-      metricRealized !== null && metricRealized !== 0
-        ? metricRealized
-        : ledgerRealized;
+    // Realized gain for this month (single consistent source with KPI card & Cash Return Mix)
+    const realizedGain = hasRealizedLedger
+      ? realizedByYM.get(ym) || 0
+      : metric?.realizedGain ?? 0;
     const realizedGainPct =
       investedCost > 0 ? (realizedGain / investedCost) * 100 : 0;
 
-    // Dividends for this month (prefer dividends ledger, fallback to monthlyMetrics)
+    // Dividends for this month (prefer authoritative dividends ledger, fallback to monthlyMetrics)
     const ledgerDiv = dividendsByYM.get(ym) || 0;
     const metricDiv = metric?.dividend ?? 0;
     const dividends = ledgerDiv > 0 ? ledgerDiv : metricDiv;
@@ -367,12 +365,13 @@ export function buildPortfolioOverview(
       monthShort: MONTH_NUM_TO_NAME[mNum] || mNum,
       financialYear: fy,
       portfolioValue,
+      cashAvailable,
       investedCost,
       unrealizedGain,
       unrealizedGainPct,
       organicGrowth,
       organicGrowthPct,
-      cumulativeGrowth: 0, // filled after FY filter
+      cumulativeGrowth: 0,
       netCapitalFlow,
       totalAdded,
       totalSold,
@@ -385,7 +384,7 @@ export function buildPortfolioOverview(
   });
 
   // 5. Filter to selectedFY and recompute cumulative growth within scope
-  runningCumulativeGrowth = 0;
+  let runningCumulativeGrowth = 0;
   const monthlyRows = fullMonthlyRows
     .filter((r) => selectedFY === "ALL" || r.financialYear === selectedFY)
     .map((r) => {
@@ -398,31 +397,105 @@ export function buildPortfolioOverview(
       };
     });
 
-  // 6. Dividend Yield by Stock (prefer dividendGains ledger; fallback to dividends + latest snapshot cost)
+  // 6. Dividend Yield by Stock — matches Vault StocksDashboard.tsx (fyDividends + snapshot cost base)
+  // Using data.dividends as the primary source ensures per-stock dividends sum identically to the KPI total.
+  const scopedDividends = data.dividends.filter(
+    (d) => selectedFY === "ALL" || d.financialYear === selectedFY
+  );
   const scopedDivGains: StockDividendGain[] = (data.dividendGains || []).filter(
     (g) =>
       selectedFY === "ALL" ||
       yearMonthToFY(g.dividendReceivedDate.slice(0, 7)) === selectedFY
   );
 
-  const scopedDividends = data.dividends.filter(
-    (d) => selectedFY === "ALL" || d.financialYear === selectedFY
+  const scopedSnapshots = sortedSnapshots.filter(
+    (s) => selectedFY === "ALL" || s.financialYear === selectedFY
   );
 
-  const latestSnapInScope = sortedSnapshots
-    .filter((s) => selectedFY === "ALL" || s.financialYear === selectedFY)
-    .slice(-1)[0];
-
-  const holdingCostMap = new Map<string, number>();
-  (latestSnapInScope?.holdings || []).forEach((h) => {
-    const short = h.security.split(".")[0].toUpperCase();
-    holdingCostMap.set(short, (holdingCostMap.get(short) || 0) + h.totalCost);
-    holdingCostMap.set(h.security.toUpperCase(), h.totalCost);
+  // Also index dividendGains invested amounts by normalized ticker for cost fallback
+  const divGainsCostByTicker = new Map<string, number>();
+  scopedDivGains.forEach((g) => {
+    const key = g.stock.toUpperCase();
+    const short = key.split(".")[0];
+    divGainsCostByTicker.set(
+      key,
+      Math.max(divGainsCostByTicker.get(key) || 0, g.totalAmount)
+    );
+    divGainsCostByTicker.set(
+      short,
+      Math.max(divGainsCostByTicker.get(short) || 0, g.totalAmount)
+    );
   });
 
   let dividendStocks: ComputedDividendStock[] = [];
 
-  if (scopedDivGains.length > 0) {
+  if (scopedDividends.length > 0) {
+    const groups = new Map<
+      string,
+      { total: number; count: number; latestYM: string }
+    >();
+
+    scopedDividends.forEach((d) => {
+      const key = d.security.trim().toUpperCase();
+      const ym = fyMonthToYearMonth(d.financialYear, d.month);
+      const cur = groups.get(key) || { total: 0, count: 0, latestYM: ym };
+      cur.total += d.amount;
+      cur.count += 1;
+      if (ym > cur.latestYM) cur.latestYM = ym;
+      groups.set(key, cur);
+    });
+
+    const grandTotalDiv = scopedDividends.reduce((s, d) => s + d.amount, 0);
+
+    dividendStocks = Array.from(groups.entries())
+      .map(([security, info]) => {
+        const short = security.split(".")[0];
+
+        // Match Vault's fyYieldData cost lookup: snapshot at latest dividend month, else latest snapshot containing the security
+        const snapsWithSec = scopedSnapshots.filter((s) =>
+          s.holdings.some((h) => {
+            const hSec = h.security.toUpperCase();
+            return hSec === security || hSec.split(".")[0] === short;
+          })
+        );
+
+        let investedBase = 0;
+        if (snapsWithSec.length > 0) {
+          const targetSnap =
+            snapsWithSec.find((s) => s.yearMonth === info.latestYM) ||
+            snapsWithSec[snapsWithSec.length - 1];
+          const holding = targetSnap.holdings.find((h) => {
+            const hSec = h.security.toUpperCase();
+            return hSec === security || hSec.split(".")[0] === short;
+          });
+          if (holding) investedBase = holding.totalCost;
+        }
+
+        if (investedBase <= 0) {
+          investedBase =
+            divGainsCostByTicker.get(security) ||
+            divGainsCostByTicker.get(short) ||
+            0;
+        }
+
+        const grossYieldPct =
+          investedBase > 0 ? (info.total / investedBase) * 100 : 0;
+        const netYieldPct = grossYieldPct * 0.85; // 15% WHT
+
+        return {
+          stock: security,
+          payoutCount: info.count,
+          totalDividend: info.total,
+          investedBase,
+          grossYieldPct,
+          netYieldPct,
+          annualYieldPct: grossYieldPct,
+          latestDate: `${info.latestYM}-01`,
+          sharePct: grandTotalDiv > 0 ? (info.total / grandTotalDiv) * 100 : 0,
+        };
+      })
+      .sort((a, b) => b.totalDividend - a.totalDividend);
+  } else if (scopedDivGains.length > 0) {
     const groups = new Map<string, StockDividendGain[]>();
     scopedDivGains.forEach((g) => {
       const key = g.stock.toUpperCase();
@@ -445,19 +518,6 @@ export function buildPortfolioOverview(
         const investedBase = Math.max(...list.map((g) => g.totalAmount));
         const grossYieldPct =
           investedBase > 0 ? (totalDividend / investedBase) * 100 : 0;
-        const netYieldPct = grossYieldPct * 0.85; // 15% WHT
-
-        const yearMax = new Map<number, number>();
-        list.forEach((g) => {
-          const y = new Date(g.dividendReceivedDate).getFullYear();
-          yearMax.set(y, Math.max(yearMax.get(y) || 0, g.totalAmount));
-        });
-        const dollarYears = Array.from(yearMax.values()).reduce(
-          (s, v) => s + v,
-          0
-        );
-        const annualYieldPct =
-          dollarYears > 0 ? (totalDividend / dollarYears) * 100 : 0;
 
         return {
           stock,
@@ -465,41 +525,10 @@ export function buildPortfolioOverview(
           totalDividend,
           investedBase,
           grossYieldPct,
-          netYieldPct,
-          annualYieldPct,
-          latestDate: list[0].dividendReceivedDate,
-          sharePct: grandTotalDiv > 0 ? (totalDividend / grandTotalDiv) * 100 : 0,
-        };
-      })
-      .sort((a, b) => b.totalDividend - a.totalDividend);
-  } else if (scopedDividends.length > 0) {
-    const groups = new Map<string, { total: number; count: number; latestYM: string }>();
-    scopedDividends.forEach((d) => {
-      const key = d.security.split(".")[0].toUpperCase();
-      const ym = fyMonthToYearMonth(d.financialYear, d.month);
-      const cur = groups.get(key) || { total: 0, count: 0, latestYM: ym };
-      cur.total += d.amount;
-      cur.count += 1;
-      if (ym > cur.latestYM) cur.latestYM = ym;
-      groups.set(key, cur);
-    });
-
-    const grandTotalDiv = scopedDividends.reduce((s, d) => s + d.amount, 0);
-    dividendStocks = Array.from(groups.entries())
-      .map(([stock, info]) => {
-        const investedBase = holdingCostMap.get(stock) || 0;
-        const grossYieldPct =
-          investedBase > 0 ? (info.total / investedBase) * 100 : 0;
-        return {
-          stock,
-          payoutCount: info.count,
-          totalDividend: info.total,
-          investedBase,
-          grossYieldPct,
           netYieldPct: grossYieldPct * 0.85,
           annualYieldPct: grossYieldPct,
-          latestDate: `${info.latestYM}-01`,
-          sharePct: grandTotalDiv > 0 ? (info.total / grandTotalDiv) * 100 : 0,
+          latestDate: list[0].dividendReceivedDate,
+          sharePct: grandTotalDiv > 0 ? (totalDividend / grandTotalDiv) * 100 : 0,
         };
       })
       .sort((a, b) => b.totalDividend - a.totalDividend);
@@ -510,6 +539,7 @@ export function buildPortfolioOverview(
   const latestRow = valuedRows.slice(-1)[0] || monthlyRows.slice(-1)[0];
 
   const portfolioValue = latestRow?.portfolioValue ?? 0;
+  const cashAvailable = latestRow?.cashAvailable ?? 0;
   const investedCost = latestRow?.investedCost ?? 0;
   const unrealizedGain = latestRow?.unrealizedGain ?? 0;
   const unrealizedGainPct = latestRow?.unrealizedGainPct ?? 0;
@@ -540,7 +570,7 @@ export function buildPortfolioOverview(
     }
   });
 
-  // Realized gains KPI
+  // Realized gains KPI (exact match with monthlyRows sum)
   let totalRealizedGain = 0;
   let totalProratedCost = 0;
   let totalDollarYears = 0;
@@ -549,8 +579,7 @@ export function buildPortfolioOverview(
     totalProratedCost += t.proratedBuyCost;
     totalDollarYears += t.proratedBuyCost * (t.daysHeld / 365.25);
   });
-  // If realizedGains ledger is empty for this scope, fall back to monthlyRows sum
-  if (scopedRealizedTrades.length === 0) {
+  if (!hasRealizedLedger) {
     totalRealizedGain = monthlyRows.reduce((s, r) => s + r.realizedGain, 0);
   }
   const avgRealizedReturnPct =
@@ -564,7 +593,7 @@ export function buildPortfolioOverview(
       ? (totalRealizedGain / totalDollarYears) * 100
       : avgRealizedReturnPct;
 
-  // Dividends KPI
+  // Dividends KPI (exact match with Vault fyTotals: totalDividends / latestSnap.totalCost)
   const totalDividendsFromMonthly = monthlyRows.reduce(
     (s, r) => s + r.dividends,
     0
@@ -574,18 +603,16 @@ export function buildPortfolioOverview(
     0
   );
   const totalDividends =
-    totalDividendsFromMonthly > 0
-      ? totalDividendsFromMonthly
-      : totalDividendsFromStocks;
+    totalDividendsFromStocks > 0
+      ? totalDividendsFromStocks
+      : totalDividendsFromMonthly;
   const dividendPayoutCount =
-    scopedDivGains.length > 0
-      ? scopedDivGains.length
-      : scopedDividends.length;
+    scopedDividends.length > 0
+      ? scopedDividends.length
+      : scopedDivGains.length;
 
-  const dividendCostBase =
-    dividendStocks.reduce((s, d) => s + d.investedBase, 0) || investedCost;
   const grossDividendYieldPct =
-    dividendCostBase > 0 ? (totalDividends / dividendCostBase) * 100 : 0;
+    investedCost > 0 ? (totalDividends / investedCost) * 100 : 0;
   const netDividendYieldPct = grossDividendYieldPct * 0.85;
 
   const netCashReturn = totalRealizedGain + totalDividends;
@@ -601,6 +628,7 @@ export function buildPortfolioOverview(
     asOfLabel: latestRow ? latestRow.label : "No Data",
     kpis: {
       portfolioValue,
+      cashAvailable,
       investedCost,
       unrealizedGain,
       unrealizedGainPct,

@@ -168,7 +168,11 @@ export function PortfolioCockpit({
             value={formatLKR(kpis.portfolioValue, compact)}
             deltaText={formatPct(kpis.unrealizedGainPct)}
             deltaPositive={kpis.unrealizedGain >= 0}
-            subtitle={`Invested ${formatLKR(kpis.investedCost, compact)} · Unr ${formatSignedLKR(kpis.unrealizedGain, compact)}`}
+            subtitle={
+              kpis.cashAvailable > 0
+                ? `Cost ${formatLKR(kpis.investedCost, compact)} · Cash ${formatLKR(kpis.cashAvailable, compact)} · Unr ${formatSignedLKR(kpis.unrealizedGain, compact)}`
+                : `Invested ${formatLKR(kpis.investedCost, compact)} · Unr ${formatSignedLKR(kpis.unrealizedGain, compact)}`
+            }
             tone="cobalt"
             icon={<Wallet className="w-5 h-5" />}
           />
@@ -206,7 +210,7 @@ export function PortfolioCockpit({
                 : undefined
             }
             deltaPositive={true}
-            subtitle={`Gross ${formatPct(kpis.grossDividendYieldPct, false)} · ${kpis.dividendPayoutCount} payouts (15% tax)`}
+            subtitle={`Gross ${formatPct(kpis.grossDividendYieldPct, false)} · ${kpis.dividendPayoutCount} ${kpis.dividendPayoutCount === 1 ? "payout" : "payouts"} (15% tax)`}
             tone="violet"
             icon={<Coins className="w-5 h-5" />}
           />
