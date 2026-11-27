@@ -81,9 +81,10 @@ export function parseTransactionsCsv(
       continue;
     }
 
-    // If a row has an explicit DD/MM/YYYY date in col[0], derive YM as fallback
+    // Always trust the active MM/YYYY section header first so mixed DD/MM vs MM/DD
+    // trade dates (e.g. "05/11/2026" inside the "05/2026" section) never leak into another month.
     const dateMatch = col0.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    const rowYM = dateMatch ? `${dateMatch[3]}-${dateMatch[2]}` : currentYM;
+    const rowYM = currentYM || (dateMatch ? `${dateMatch[3]}-${dateMatch[2]}` : null);
     if (!rowYM) continue;
 
     // Individual transaction amount lives in col[4] (qty in col[2], price in col[3])
