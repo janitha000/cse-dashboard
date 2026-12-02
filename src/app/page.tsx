@@ -14,6 +14,9 @@ export default async function HomePage() {
     <PortfolioCockpit
       rawData={kvResult.data}
       sheetFlows={sheetResult.flows}
+      sheetTransactions={sheetResult.transactions}
+      sheetMonths={sheetResult.months}
+      sheetConnected={sheetResult.connected}
       source={kvResult.source}
       fetchedAt={kvResult.fetchedAt}
       warning={kvResult.warning}
