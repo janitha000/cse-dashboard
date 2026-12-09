@@ -1,0 +1,1290 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Line,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Briefcase,
+  Coins,
+  ExternalLink,
+  Landmark,
+  LayoutDashboard,
+  PieChart as PieChartIcon,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
+import {
+  FINANCIALS_SHEET_VIEW_URL,
+  type FinancialMonthCapital,
+  type FinancialMonthIncome,
+} from "@/lib/financials-sheets";
+import {
+  buildFinancialsDashboard,
+  type SalaryScope,
+} from "@/lib/financials-analytics";
+import {
+  formatAxisLKR,
+  formatLKR,
+  formatPct,
+  formatSignedLKR,
+} from "@/lib/format";
+import { KpiCard } from "./KpiCard";
+
+type SubView = "overview" | "income" | "networth";
+type SalaryCurrency = "LKR" | "USD";
+type SortDir = "asc" | "desc";
+
+type IncomeSortKey =
+  | "yearMonth"
+  | "lkrFd"
+  | "usdFd"
+  | "calUt"
+  | "tBill"
+  | "dividends"
+  | "totalPassive"
+  | "severanceOther"
+  | "activeSalaryLkr"
+  | "combinedIncomeLkr";
+
+type CapitalSortKey =
+  | "yearMonth"
+  | "ndbTotal"
+  | "commercial"
+  | "calUt"
+  | "treasuryBills"
+  | "stockMarket"
+  | "ndbWealth"
+  | "totalNetWorth"
+  | "momChange";
+
+interface FinancialsDashboardProps {
+  incomeMonths: FinancialMonthIncome[];
+  capitalMonths: FinancialMonthCapital[];
+  selectedFY: string;
+  compact: boolean;
+  connected: boolean;
+}
+
+function formatUSD(value: number, compact = false): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? "-" : "";
+  if (compact && abs >= 1_000) {
+    return `${sign}$${(abs / 1_000).toFixed(1)}K`;
+  }
+  return `${sign}$${Math.round(abs).toLocaleString("en-US")}`;
+}
+
+export function FinancialsDashboard({
+  incomeMonths,
+  capitalMonths,
+  selectedFY,
+  compact,
+  connected,
+}: FinancialsDashboardProps) {
+  const [subView, setSubView] = useState<SubView>("overview");
+  const [salaryScope, setSalaryScope] = useState<SalaryScope>("household");
+  const [salaryCurrency, setSalaryCurrency] = useState<SalaryCurrency>("LKR");
+
+  const [incSortKey, setIncSortKey] = useState<IncomeSortKey>("yearMonth");
+  const [incSortDir, setIncSortDir] = useState<SortDir>("desc");
+
+  const [capSortKey, setCapSortKey] = useState<CapitalSortKey>("yearMonth");
+  const [capSortDir, setCapSortDir] = useState<SortDir>("desc");
+
+  const data = useMemo(
+    () =>
+      buildFinancialsDashboard(
+        incomeMonths,
+        capitalMonths,
+        selectedFY,
+        salaryScope
+      ),
+    [incomeMonths, capitalMonths, selectedFY, salaryScope]
+  );
+
+  const {
+    kpis,
+    incomeSeries,
+    capitalSeries,
+    passiveSourceSlices,
+    allocationSlices,
+  } = data;
+
+  const sortedIncome = useMemo(() => {
+    const arr = [...incomeSeries];
+    arr.sort((a, b) => {
+      if (incSortKey === "yearMonth") {
+        return incSortDir === "asc"
+          ? a.yearMonth.localeCompare(b.yearMonth)
+          : b.yearMonth.localeCompare(a.yearMonth);
+      }
+      return incSortDir === "asc"
+        ? a[incSortKey] - b[incSortKey]
+        : b[incSortKey] - a[incSortKey];
+    });
+    return arr;
+  }, [incomeSeries, incSortKey, incSortDir]);
+
+  const sortedCapital = useMemo(() => {
+    const arr = [...capitalSeries];
+    arr.sort((a, b) => {
+      if (capSortKey === "yearMonth") {
+        return capSortDir === "asc"
+          ? a.yearMonth.localeCompare(b.yearMonth)
+          : b.yearMonth.localeCompare(a.yearMonth);
+      }
+      return capSortDir === "asc"
+        ? a[capSortKey] - b[capSortKey]
+        : b[capSortKey] - a[capSortKey];
+    });
+    return arr;
+  }, [capitalSeries, capSortKey, capSortDir]);
+
+  const toggleIncSort = (key: IncomeSortKey) => {
+    if (incSortKey === key) setIncSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    else {
+      setIncSortKey(key);
+      setIncSortDir("desc");
+    }
+  };
+
+  const toggleCapSort = (key: CapitalSortKey) => {
+    if (capSortKey === key) setCapSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    else {
+      setCapSortKey(key);
+      setCapSortDir("desc");
+    }
+  };
+
+  if (!connected && incomeMonths.length === 0 && capitalMonths.length === 0) {
+    return (
+      <div className="beta-card px-6 py-14 text-center">
+        <div className="w-10 h-10 rounded-[10px] bg-[#F3F0FF] text-[#6741D9] flex items-center justify-center mx-auto mb-3">
+          <Landmark className="w-5 h-5" />
+        </div>
+        <p className="text-[14px] font-semibold text-[#1A1D29]">
+          Financials Google Sheet not connected
+        </p>
+        <p className="text-[12.5px] text-[#8A94A6] mt-1 max-w-md mx-auto">
+          Unable to load tabs from the Financials sheet. Check sharing settings or{" "}
+          <code className="font-mono text-[11.5px] text-[#3B5BDB]">
+            FINANCIALS_SHEET_ID
+          </code>
+          .
+        </p>
+      </div>
+    );
+  }
+
+  const salaryScopeLabel =
+    salaryScope === "janitha"
+      ? "Janitha"
+      : salaryScope === "vindya"
+      ? "Vindya"
+      : "Household";
+
+  const SortIcon = ({ active, dir }: { active: boolean; dir: SortDir }) =>
+    active ? (
+      dir === "desc" ? (
+        <ArrowDown className="w-3 h-3" />
+      ) : (
+        <ArrowUp className="w-3 h-3" />
+      )
+    ) : (
+      <ArrowUpDown className="w-2.5 h-2.5 opacity-45" />
+    );
+
+  return (
+    <div className="space-y-4">
+      {/* Section Sub-Header with Sub-Views + Salary Scope Toggle */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#F3F0FF] text-[#6741D9] px-2.5 py-1 text-[11.5px] font-semibold">
+            <Landmark className="w-3.5 h-3.5" />
+            Financials
+          </span>
+
+          <nav
+            aria-label="Financials sub-views"
+            className="inline-flex items-center bg-white p-0.5 rounded-[8px] border border-[#ECEEF5]"
+          >
+            {(
+              [
+                { id: "overview", label: "Overview", icon: LayoutDashboard },
+                { id: "income", label: "Income & Salary", icon: Coins },
+                { id: "networth", label: "Net Worth", icon: PieChartIcon },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = subView === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSubView(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[11.5px] font-semibold transition-all ${
+                    active
+                      ? "bg-[#F3F0FF] text-[#6741D9]"
+                      : "text-[#8A94A6] hover:text-[#1A1D29]"
+                  }`}
+                >
+                  <Icon className="w-3 h-3" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Salary Scope Toggle */}
+          <div
+            className="inline-flex items-center bg-white p-0.5 rounded-[8px] border border-[#ECEEF5]"
+            title="Filter Active Salary scope"
+          >
+            {(
+              [
+                { id: "household", label: "Household" },
+                { id: "janitha", label: "Janitha" },
+                { id: "vindya", label: "Vindya" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSalaryScope(opt.id)}
+                className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold transition-all ${
+                  salaryScope === opt.id
+                    ? "bg-[#EEF2FF] text-[#3B5BDB]"
+                    : "text-[#8A94A6] hover:text-[#1A1D29]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <a
+            href={FINANCIALS_SHEET_VIEW_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[7px] border border-[#ECEEF5] bg-white text-[11.5px] font-medium text-[#5A6478] hover:text-[#3B5BDB] hover:bg-[#F9FAFD] transition-colors"
+            title="Open Financials Google Sheet"
+          >
+            Open Sheet
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+      </div>
+
+      {/* Row 1: 4 Hero KPI Cards */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard
+          label={`Net Worth · ${kpis.latestCapitalLabel}`}
+          value={
+            kpis.latestNetWorth > 0
+              ? formatLKR(kpis.latestNetWorth, compact)
+              : "No data"
+          }
+          deltaText={
+            kpis.capitalMonthCount > 0 && kpis.netWorthChange !== 0
+              ? formatPct(kpis.netWorthChangePct)
+              : undefined
+          }
+          deltaPositive={kpis.netWorthChange >= 0}
+          subtitle={
+            kpis.capitalMonthCount > 0
+              ? `${formatSignedLKR(kpis.netWorthChange, compact)} change · ${kpis.capitalMonthCount} ${kpis.capitalMonthCount === 1 ? "month" : "months"} tracked`
+              : "Net Worth tracking begins Dec '24"
+          }
+          tone="cobalt"
+          icon={<Landmark className="w-5 h-5" />}
+        />
+
+        <KpiCard
+          label="Passive & Investment Income"
+          value={formatLKR(kpis.totalPassive, compact)}
+          deltaText={`${formatLKR(kpis.avgMonthlyPassive, true)}/mo`}
+          deltaPositive={true}
+          subtitle={
+            kpis.totalSeveranceOther > 0
+              ? `+${formatLKR(kpis.totalSeveranceOther, compact)} severance/other · Peak ${kpis.bestPassiveMonth?.label || "—"}`
+              : kpis.bestPassiveMonth
+              ? `Peak ${formatLKR(kpis.bestPassiveMonth.amount, compact)} (${kpis.bestPassiveMonth.label})`
+              : `${kpis.passiveMonthCount} active months`
+          }
+          tone="mint"
+          icon={<Coins className="w-5 h-5" />}
+        />
+
+        <KpiCard
+          label={`Active Salary · ${salaryScopeLabel}`}
+          value={formatLKR(kpis.totalSalaryLkr, compact)}
+          deltaText={formatUSD(kpis.totalSalaryUsd, compact)}
+          deltaPositive={true}
+          subtitle={`Avg ${formatLKR(kpis.avgMonthlySalaryLkr, compact)}/mo (${formatUSD(kpis.avgMonthlySalaryUsd, false)}/mo)`}
+          tone="amber"
+          icon={<Briefcase className="w-5 h-5" />}
+        />
+
+        <KpiCard
+          label={`Total Inflow · ${salaryScopeLabel}`}
+          value={formatLKR(kpis.totalCombinedIncome, compact)}
+          deltaText={`${kpis.passiveSharePct.toFixed(1)}% non-salary`}
+          deltaPositive={true}
+          subtitle={`Passive/Other ${formatLKR(kpis.totalPassive + kpis.totalSeveranceOther, compact)} · Salary ${formatLKR(kpis.totalSalaryLkr, compact)}`}
+          tone="violet"
+          icon={<Wallet className="w-5 h-5" />}
+        />
+      </section>
+
+      {/* ==================== OVERVIEW SUB-VIEW ==================== */}
+      {subView === "overview" && (
+        <>
+          {/* Row 2: Net Worth Trajectory (8 cols) + Asset Allocation Donut (4 cols) */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-8 beta-card p-5">
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <div>
+                  <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                    Net Worth Trajectory
+                  </h2>
+                  <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                    Monthly total capital across NDB, Commercial, CAL UT, Treasury Bills, CSE Stocks &amp; NDB Wealth
+                  </p>
+                </div>
+                {kpis.capitalMonthCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#E6FCF5] text-[#0CA678] px-2 py-0.5 text-[11px] font-semibold tabular-nums">
+                    <TrendingUp className="w-3 h-3" />
+                    {formatSignedLKR(kpis.netWorthChange, compact)}
+                  </span>
+                )}
+              </div>
+
+              {capitalSeries.length === 0 ? (
+                <div className="h-[260px] flex items-center justify-center text-center text-[12.5px] text-[#8A94A6]">
+                  Net Worth snapshots are tracked starting December 2024 (FY 24/25 onwards). Switch to All-Time or FY 24/25+ to view.
+                </div>
+              ) : (
+                <div className="h-[260px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart
+                      data={capitalSeries}
+                      margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                    >
+                      <defs>
+                        <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#3B5BDB" stopOpacity={0.22} />
+                          <stop offset="95%" stopColor="#3B5BDB" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        vertical={false}
+                        stroke="#ECEEF5"
+                      />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fontSize: 11, fill: "#8A94A6" }}
+                        axisLine={{ stroke: "#ECEEF5" }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tickFormatter={formatAxisLKR}
+                        tick={{ fontSize: 11, fill: "#8A94A6" }}
+                        axisLine={false}
+                        tickLine={false}
+                        width={52}
+                        domain={["auto", "auto"]}
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const p = payload[0].payload as (typeof capitalSeries)[number];
+                          return (
+                            <div className="beta-tooltip px-3.5 py-2.5 text-[12px] space-y-1.5 min-w-[205px]">
+                              <div className="font-bold text-[#1A1D29] border-b border-[#F0F2F7] pb-1">
+                                {p.label}
+                              </div>
+                              <div className="flex justify-between gap-4">
+                                <span className="text-[#5A6478]">Net Worth</span>
+                                <span className="font-bold text-[#3B5BDB] tabular-nums">
+                                  {formatLKR(p.totalNetWorth, false)}
+                                </span>
+                              </div>
+                              {p.momChange !== 0 && (
+                                <div className="flex justify-between gap-4">
+                                  <span className="text-[#5A6478]">MoM Change</span>
+                                  <span
+                                    className={`font-semibold tabular-nums ${
+                                      p.momChange >= 0
+                                        ? "text-[#0CA678]"
+                                        : "text-[#E03131]"
+                                    }`}
+                                  >
+                                    {formatSignedLKR(p.momChange, compact)} (
+                                    {formatPct(p.momChangePct)})
+                                  </span>
+                                </div>
+                              )}
+                              <div className="pt-1 border-t border-[#F0F2F7] space-y-0.5 text-[11px] text-[#5A6478]">
+                                <div className="flex justify-between">
+                                  <span>NDB Bank</span>
+                                  <span className="tabular-nums">{formatLKR(p.ndbTotal, true)}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span>Stock Market</span>
+                                  <span className="tabular-nums">{formatLKR(p.stockMarket, true)}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span>CAL UT + T-Bills</span>
+                                  <span className="tabular-nums">
+                                    {formatLKR(p.calUt + p.treasuryBills, true)}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="totalNetWorth"
+                        name="Net Worth"
+                        stroke="#3B5BDB"
+                        strokeWidth={2.5}
+                        fill="url(#nwGrad)"
+                        dot={{ r: 3, fill: "#3B5BDB", strokeWidth: 0 }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
+
+            {/* Asset Allocation Donut */}
+            <div className="lg:col-span-4 beta-card p-5 flex flex-col justify-between">
+              <div>
+                <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                  Asset Allocation
+                </h2>
+                <p className="text-[11.5px] text-[#8A94A6]">
+                  Latest snapshot · {kpis.latestCapitalLabel}
+                </p>
+
+                {allocationSlices.length === 0 ? (
+                  <div className="h-[180px] flex items-center justify-center text-[12px] text-[#8A94A6]">
+                    No capital snapshot in this FY
+                  </div>
+                ) : (
+                  <div className="h-[168px] relative mt-2">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={allocationSlices}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={50}
+                          outerRadius={72}
+                          paddingAngle={2}
+                          strokeWidth={0}
+                        >
+                          {allocationSlices.map((s) => (
+                            <Cell key={s.key} fill={s.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(val) => formatLKR(Number(val), false)}
+                          contentStyle={{
+                            borderRadius: "10px",
+                            border: "1px solid #ECEEF5",
+                            boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                            fontSize: "12px",
+                          }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="text-[10px] font-medium text-[#8A94A6]">
+                        Total
+                      </span>
+                      <span className="text-[15px] font-bold text-[#1A1D29] tabular-nums">
+                        {formatLKR(kpis.latestNetWorth, true)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-2 pt-2.5 border-t border-[#F0F2F7] space-y-1.5 max-h-[145px] overflow-y-auto pr-1">
+                {allocationSlices.map((s) => (
+                  <div
+                    key={s.key}
+                    className="flex items-center justify-between gap-2 text-[11.5px]"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[#5A6478] truncate">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: s.color }}
+                      />
+                      <span className="truncate">{s.name}</span>
+                    </span>
+                    <span className="font-semibold text-[#1A1D29] tabular-nums shrink-0">
+                      {formatLKR(s.value, compact)}{" "}
+                      <span className="text-[#8A94A6] font-normal">
+                        ({s.pct.toFixed(1)}%)
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* Row 3: Monthly Combined Income (8 cols) + Passive Source Mix (4 cols) */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-8 beta-card p-5">
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <div>
+                  <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                    Monthly Inflow · Passive vs Active Salary ({salaryScopeLabel})
+                  </h2>
+                  <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                    Stacked LKR monthly passive income, severance/other income, and active salary
+                  </p>
+                </div>
+              </div>
+
+              <div className="h-[260px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={incomeSeries}
+                    margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="#ECEEF5"
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11, fill: "#8A94A6" }}
+                      axisLine={{ stroke: "#ECEEF5" }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={formatAxisLKR}
+                      tick={{ fontSize: 11, fill: "#8A94A6" }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={50}
+                    />
+                    <Tooltip
+                      content={({ active, payload }) => {
+                        if (!active || !payload?.length) return null;
+                        const p = payload[0].payload as (typeof incomeSeries)[number];
+                        return (
+                          <div className="beta-tooltip px-3.5 py-2.5 text-[12px] space-y-1.5 min-w-[205px]">
+                            <div className="font-bold text-[#1A1D29] border-b border-[#F0F2F7] pb-1">
+                              {p.label}
+                            </div>
+                            <div className="flex justify-between gap-4">
+                              <span className="text-[#5A6478]">Passive Income</span>
+                              <span className="font-semibold text-[#0CA678] tabular-nums">
+                                {formatLKR(p.totalPassive, false)}
+                              </span>
+                            </div>
+                            {p.severanceOther > 0 && (
+                              <div className="flex justify-between gap-4">
+                                <span className="text-[#5A6478]">Severance / Other</span>
+                                <span className="font-semibold text-[#E64980] tabular-nums">
+                                  {formatLKR(p.severanceOther, false)}
+                                </span>
+                              </div>
+                            )}
+                            <div className="flex justify-between gap-4">
+                              <span className="text-[#5A6478]">
+                                Salary ({salaryScopeLabel})
+                              </span>
+                              <span className="font-semibold text-[#3B5BDB] tabular-nums">
+                                {formatLKR(p.activeSalaryLkr, false)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-4 pt-1 border-t border-[#F0F2F7]">
+                              <span className="font-semibold text-[#1A1D29]">Total</span>
+                              <span className="font-bold text-[#1A1D29] tabular-nums">
+                                {formatLKR(p.combinedIncomeLkr, false)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      }}
+                    />
+                    <Bar
+                      dataKey="totalPassive"
+                      stackId="inc"
+                      name="Passive Income"
+                      fill="#20C997"
+                      maxBarSize={28}
+                    />
+                    <Bar
+                      dataKey="severanceOther"
+                      stackId="inc"
+                      name="Severance / Other"
+                      fill="#E64980"
+                      maxBarSize={28}
+                    />
+                    <Bar
+                      dataKey="activeSalaryLkr"
+                      stackId="inc"
+                      name="Active Salary"
+                      fill="#3B5BDB"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={28}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="mt-3 pt-3 border-t border-[#F0F2F7] flex items-center gap-4 flex-wrap text-[11.5px] text-[#5A6478]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#20C997]" />
+                  Passive / Investment
+                </span>
+                {kpis.totalSeveranceOther > 0 && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#E64980]" />
+                    Severance / Other
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#3B5BDB]" />
+                  Active Salary ({salaryScopeLabel})
+                </span>
+              </div>
+            </div>
+
+            {/* Passive Income Source Breakdown */}
+            <div className="lg:col-span-4 beta-card p-5 flex flex-col justify-between">
+              <div>
+                <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                  Passive &amp; Other Income Mix
+                </h2>
+                <p className="text-[11.5px] text-[#8A94A6]">
+                  Breakdown by investment stream
+                </p>
+
+                <div className="h-[168px] relative mt-2">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={passiveSourceSlices}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={50}
+                        outerRadius={72}
+                        paddingAngle={2}
+                        strokeWidth={0}
+                      >
+                        {passiveSourceSlices.map((s) => (
+                          <Cell key={s.key} fill={s.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(val) => formatLKR(Number(val), false)}
+                        contentStyle={{
+                          borderRadius: "10px",
+                          border: "1px solid #ECEEF5",
+                          boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                          fontSize: "12px",
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                    <span className="text-[10px] font-medium text-[#8A94A6]">
+                      Non-Salary
+                    </span>
+                    <span className="text-[15px] font-bold text-[#1A1D29] tabular-nums">
+                      {formatLKR(
+                        kpis.totalPassive + kpis.totalSeveranceOther,
+                        true
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-2 pt-2.5 border-t border-[#F0F2F7] space-y-1.5 max-h-[145px] overflow-y-auto pr-1">
+                {passiveSourceSlices.map((s) => (
+                  <div
+                    key={s.key}
+                    className="flex items-center justify-between gap-2 text-[11.5px]"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[#5A6478] truncate">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: s.color }}
+                      />
+                      <span className="truncate">{s.name}</span>
+                    </span>
+                    <span className="font-semibold text-[#1A1D29] tabular-nums shrink-0">
+                      {formatLKR(s.value, compact)}{" "}
+                      <span className="text-[#8A94A6] font-normal">
+                        ({s.pct.toFixed(1)}%)
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== INCOME & SALARY SUB-VIEW ==================== */}
+      {subView === "income" && (
+        <>
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Passive Income Stacked by Source */}
+            <div className="lg:col-span-7 beta-card p-5">
+              <div className="mb-4">
+                <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                  Monthly Passive &amp; Investment Income by Source
+                </h2>
+                <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                  LKR FDs, CAL Unit Trusts, Treasury Bills, USD FDs, Dividends &amp; NDB Wealth (excluding WHT)
+                </p>
+              </div>
+              <div className="h-[280px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={incomeSeries}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="#ECEEF5"
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11, fill: "#8A94A6" }}
+                      axisLine={{ stroke: "#ECEEF5" }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={formatAxisLKR}
+                      tick={{ fontSize: 11, fill: "#8A94A6" }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={48}
+                    />
+                    <Tooltip
+                      formatter={(val, name) => [
+                        formatLKR(Number(val), false),
+                        String(name),
+                      ]}
+                      contentStyle={{
+                        borderRadius: "10px",
+                        border: "1px solid #ECEEF5",
+                        boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <Bar dataKey="lkrFd" stackId="p" name="LKR FDs" fill="#3B5BDB" maxBarSize={26} />
+                    <Bar dataKey="calUt" stackId="p" name="CAL UT" fill="#20C997" maxBarSize={26} />
+                    <Bar dataKey="tBill" stackId="p" name="T-Bills" fill="#F59F00" maxBarSize={26} />
+                    <Bar dataKey="usdFd" stackId="p" name="USD FDs" fill="#7950F2" maxBarSize={26} />
+                    <Bar dataKey="dividends" stackId="p" name="Dividends" fill="#15AABF" maxBarSize={26} />
+                    <Bar dataKey="ndbWealth" stackId="p" name="NDB Wealth" fill="#FD7E14" maxBarSize={26} />
+                    <Bar dataKey="stockMarket" stackId="p" name="Stocks" fill="#FA5252" maxBarSize={26} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Active Salary Trend (LKR / USD toggle) */}
+            <div className="lg:col-span-5 beta-card p-5">
+              <div className="flex items-start justify-between gap-2 mb-4">
+                <div>
+                  <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                    Active Salary Trend
+                  </h2>
+                  <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                    {salaryScope === "household"
+                      ? "Janitha & Vindya monthly salaries"
+                      : `${salaryScopeLabel} monthly salary`}
+                  </p>
+                </div>
+                <div className="inline-flex items-center bg-[#F6F7FB] p-0.5 rounded-[7px] border border-[#ECEEF5]">
+                  {(["LKR", "USD"] as const).map((cur) => (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => setSalaryCurrency(cur)}
+                      className={`px-2 py-0.5 rounded-[5px] text-[11px] font-semibold transition-all ${
+                        salaryCurrency === cur
+                          ? "bg-white text-[#3B5BDB] shadow-[0_1px_2px_rgba(24,39,75,0.08)]"
+                          : "text-[#8A94A6] hover:text-[#1A1D29]"
+                      }`}
+                    >
+                      {cur}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="h-[280px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={incomeSeries}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="#ECEEF5"
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11, fill: "#8A94A6" }}
+                      axisLine={{ stroke: "#ECEEF5" }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={(v) =>
+                        salaryCurrency === "LKR"
+                          ? formatAxisLKR(v)
+                          : `$${v >= 1000 ? `${(v / 1000).toFixed(1)}K` : v}`
+                      }
+                      tick={{ fontSize: 11, fill: "#8A94A6" }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={48}
+                    />
+                    <Tooltip
+                      formatter={(val, name) => [
+                        salaryCurrency === "LKR"
+                          ? formatLKR(Number(val), false)
+                          : formatUSD(Number(val), false),
+                        String(name),
+                      ]}
+                      contentStyle={{
+                        borderRadius: "10px",
+                        border: "1px solid #ECEEF5",
+                        boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                        fontSize: "12px",
+                      }}
+                    />
+                    {(salaryScope === "household" || salaryScope === "janitha") && (
+                      <Bar
+                        dataKey={
+                          salaryCurrency === "LKR"
+                            ? "salaryJanithaLkr"
+                            : "salaryJanithaUsd"
+                        }
+                        stackId="sal"
+                        name="Janitha"
+                        fill="#3B5BDB"
+                        maxBarSize={24}
+                      />
+                    )}
+                    {(salaryScope === "household" || salaryScope === "vindya") && (
+                      <Bar
+                        dataKey={
+                          salaryCurrency === "LKR"
+                            ? "salaryVindyaLkr"
+                            : "salaryVindyaUsd"
+                        }
+                        stackId="sal"
+                        name="Vindya"
+                        fill="#F59F00"
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={24}
+                      />
+                    )}
+                    {salaryScope === "household" && (
+                      <Line
+                        type="monotone"
+                        dataKey={
+                          salaryCurrency === "LKR"
+                            ? "salaryTotalLkr"
+                            : "salaryTotalUsd"
+                        }
+                        name="Combined"
+                        stroke="#1A1D29"
+                        strokeWidth={1.8}
+                        dot={false}
+                      />
+                    )}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </section>
+
+          {/* Monthly Income Ledger Table */}
+          <section className="beta-card overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#F0F2F7] flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                  Monthly Income Ledger
+                </h2>
+                <p className="text-[11.5px] text-[#8A94A6]">
+                  All passive streams, severance/other income, and {salaryScopeLabel} salary
+                </p>
+              </div>
+              <span className="text-[11.5px] text-[#8A94A6] tabular-nums">
+                {sortedIncome.length} months
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-[12px] border-collapse">
+                <thead>
+                  <tr className="bg-[#F9FAFD] border-b border-[#ECEEF5] text-[10.5px] font-semibold uppercase tracking-wider text-[#8A94A6]">
+                    {(
+                      [
+                        { key: "yearMonth", label: "Month", align: "left" },
+                        { key: "lkrFd", label: "LKR FD", align: "right" },
+                        { key: "usdFd", label: "USD FD", align: "right" },
+                        { key: "calUt", label: "CAL UT", align: "right" },
+                        { key: "tBill", label: "T-Bills", align: "right" },
+                        { key: "dividends", label: "Dividends", align: "right" },
+                        { key: "totalPassive", label: "Total Passive", align: "right" },
+                        { key: "severanceOther", label: "Other/Sev.", align: "right" },
+                        {
+                          key: "activeSalaryLkr",
+                          label: `Salary (${salaryScopeLabel})`,
+                          align: "right",
+                        },
+                        { key: "combinedIncomeLkr", label: "Total Inflow", align: "right" },
+                      ] as const
+                    ).map((col) => (
+                      <th
+                        key={col.key}
+                        onClick={() => toggleIncSort(col.key)}
+                        className={`px-3 py-2.5 cursor-pointer select-none hover:text-[#1A1D29] ${
+                          col.align === "left" ? "text-left" : "text-right"
+                        } ${incSortKey === col.key ? "text-[#3B5BDB]" : ""}`}
+                      >
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            col.align === "right" ? "justify-end" : ""
+                          }`}
+                        >
+                          {col.label}
+                          <SortIcon
+                            active={incSortKey === col.key}
+                            dir={incSortDir}
+                          />
+                        </span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F0F2F7]">
+                  {sortedIncome.map((m) => (
+                    <tr
+                      key={m.yearMonth}
+                      className="hover:bg-[#F9FAFD] transition-colors"
+                    >
+                      <td className="px-3 py-2 font-semibold text-[#1A1D29] whitespace-nowrap">
+                        {m.label}
+                      </td>
+                      <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                        {m.lkrFd > 0 ? formatLKR(m.lkrFd, compact) : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                        {m.usdFd > 0 ? formatLKR(m.usdFd, compact) : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                        {m.calUt > 0 ? formatLKR(m.calUt, compact) : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                        {m.tBill > 0 ? formatLKR(m.tBill, compact) : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                        {m.dividends > 0 ? formatLKR(m.dividends, compact) : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right font-bold text-[#0CA678] tabular-nums whitespace-nowrap">
+                        {formatLKR(m.totalPassive, compact)}
+                      </td>
+                      <td className="px-3 py-2 text-right text-[#E64980] font-medium tabular-nums whitespace-nowrap">
+                        {m.severanceOther > 0
+                          ? formatLKR(m.severanceOther, compact)
+                          : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right text-[#3B5BDB] font-semibold tabular-nums whitespace-nowrap">
+                        {m.activeSalaryLkr > 0
+                          ? formatLKR(m.activeSalaryLkr, compact)
+                          : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right font-bold text-[#1A1D29] tabular-nums whitespace-nowrap">
+                        {formatLKR(m.combinedIncomeLkr, compact)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== NET WORTH SUB-VIEW ==================== */}
+      {subView === "networth" && (
+        <>
+          <section className="beta-card p-5">
+            <div className="mb-4">
+              <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                Asset Class Evolution
+              </h2>
+              <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                Stacked capital distribution across NDB Bank, CAL Unit Trusts, Treasury Bills, Stock Market, NDB Wealth &amp; Commercial Bank
+              </p>
+            </div>
+
+            {capitalSeries.length === 0 ? (
+              <div className="h-[280px] flex items-center justify-center text-[12.5px] text-[#8A94A6]">
+                No Net Worth snapshots in this FY. Switch to All-Time or FY 24/25+.
+              </div>
+            ) : (
+              <div className="h-[300px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={capitalSeries}
+                    margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="#ECEEF5"
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11, fill: "#8A94A6" }}
+                      axisLine={{ stroke: "#ECEEF5" }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={formatAxisLKR}
+                      tick={{ fontSize: 11, fill: "#8A94A6" }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={52}
+                    />
+                    <Tooltip
+                      formatter={(val, name) => [
+                        formatLKR(Number(val), false),
+                        String(name),
+                      ]}
+                      contentStyle={{
+                        borderRadius: "10px",
+                        border: "1px solid #ECEEF5",
+                        boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="ndbTotal"
+                      stackId="nw"
+                      name="NDB Bank"
+                      stroke="#3B5BDB"
+                      fill="#3B5BDB"
+                      fillOpacity={0.75}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="calUt"
+                      stackId="nw"
+                      name="CAL UT"
+                      stroke="#15AABF"
+                      fill="#15AABF"
+                      fillOpacity={0.75}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="stockMarket"
+                      stackId="nw"
+                      name="Stock Market"
+                      stroke="#20C997"
+                      fill="#20C997"
+                      fillOpacity={0.75}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="treasuryBills"
+                      stackId="nw"
+                      name="Treasury Bills"
+                      stroke="#F59F00"
+                      fill="#F59F00"
+                      fillOpacity={0.75}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="commercial"
+                      stackId="nw"
+                      name="Commercial Bank"
+                      stroke="#868E96"
+                      fill="#868E96"
+                      fillOpacity={0.75}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="ndbWealth"
+                      stackId="nw"
+                      name="NDB Wealth"
+                      stroke="#FD7E14"
+                      fill="#FD7E14"
+                      fillOpacity={0.75}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </section>
+
+          {/* Monthly Capital Ledger */}
+          {capitalSeries.length > 0 && (
+            <section className="beta-card overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#F0F2F7] flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                    Monthly Net Worth Ledger
+                  </h2>
+                  <p className="text-[11.5px] text-[#8A94A6]">
+                    Capital balances by institution &amp; month-over-month change
+                  </p>
+                </div>
+                <span className="text-[11.5px] text-[#8A94A6] tabular-nums">
+                  {sortedCapital.length} snapshots
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-[12px] border-collapse">
+                  <thead>
+                    <tr className="bg-[#F9FAFD] border-b border-[#ECEEF5] text-[10.5px] font-semibold uppercase tracking-wider text-[#8A94A6]">
+                      {(
+                        [
+                          { key: "yearMonth", label: "Month", align: "left" },
+                          { key: "ndbTotal", label: "NDB Bank", align: "right" },
+                          { key: "commercial", label: "Commercial", align: "right" },
+                          { key: "calUt", label: "CAL UT", align: "right" },
+                          { key: "treasuryBills", label: "T-Bills", align: "right" },
+                          { key: "stockMarket", label: "Stock Market", align: "right" },
+                          { key: "ndbWealth", label: "NDB Wealth", align: "right" },
+                          { key: "totalNetWorth", label: "Net Worth", align: "right" },
+                          { key: "momChange", label: "MoM Change", align: "right" },
+                        ] as const
+                      ).map((col) => (
+                        <th
+                          key={col.key}
+                          onClick={() => toggleCapSort(col.key)}
+                          className={`px-3 py-2.5 cursor-pointer select-none hover:text-[#1A1D29] ${
+                            col.align === "left" ? "text-left" : "text-right"
+                          } ${capSortKey === col.key ? "text-[#3B5BDB]" : ""}`}
+                        >
+                          <span
+                            className={`inline-flex items-center gap-1 ${
+                              col.align === "right" ? "justify-end" : ""
+                            }`}
+                          >
+                            {col.label}
+                            <SortIcon
+                              active={capSortKey === col.key}
+                              dir={capSortDir}
+                            />
+                          </span>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F0F2F7]">
+                    {sortedCapital.map((m) => (
+                      <tr
+                        key={m.yearMonth}
+                        className="hover:bg-[#F9FAFD] transition-colors"
+                      >
+                        <td className="px-3 py-2 font-semibold text-[#1A1D29] whitespace-nowrap">
+                          {m.label}
+                        </td>
+                        <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                          {formatLKR(m.ndbTotal, compact)}
+                        </td>
+                        <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                          {m.commercial > 0
+                            ? formatLKR(m.commercial, compact)
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                          {m.calUt > 0 ? formatLKR(m.calUt, compact) : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                          {m.treasuryBills > 0
+                            ? formatLKR(m.treasuryBills, compact)
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right text-[#0CA678] font-medium tabular-nums whitespace-nowrap">
+                          {m.stockMarket > 0
+                            ? formatLKR(m.stockMarket, compact)
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                          {m.ndbWealth > 0
+                            ? formatLKR(m.ndbWealth, compact)
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-bold text-[#1A1D29] tabular-nums whitespace-nowrap">
+                          {formatLKR(m.totalNetWorth, compact)}
+                        </td>
+                        <td
+                          className={`px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap ${
+                            m.momChange > 0
+                              ? "text-[#0CA678]"
+                              : m.momChange < 0
+                              ? "text-[#E03131]"
+                              : "text-[#8A94A6]"
+                          }`}
+                        >
+                          {m.momChange !== 0
+                            ? formatSignedLKR(m.momChange, compact)
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

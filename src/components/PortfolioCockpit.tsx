@@ -18,6 +18,10 @@ import {
 import type { DataSourceMode, StocksDBState } from "@/lib/types";
 import type { MonthlySheetFlow, SheetTransaction } from "@/lib/sheets";
 import type { SolarBillingCycle, SolarCalendarMonth } from "@/lib/solar-sheets";
+import type {
+  FinancialMonthCapital,
+  FinancialMonthIncome,
+} from "@/lib/financials-sheets";
 import { buildPortfolioOverview, getAvailableFYs, yearMonthToFY } from "@/lib/analytics";
 import { getSheetAvailableFYs } from "@/lib/transaction-analytics";
 import { getSolarAvailableFYs } from "@/lib/solar-analytics";
@@ -29,8 +33,9 @@ import { MonthlyBreakdownTable } from "./MonthlyBreakdownTable";
 import { HighlightsPanel } from "./HighlightsPanel";
 import { TransactionsDashboard } from "./TransactionsDashboard";
 import { SolarDashboard } from "./SolarDashboard";
+import { FinancialsDashboard } from "./FinancialsDashboard";
 
-export type ParentSectionId = "cse" | "solar";
+export type ParentSectionId = "cse" | "financials" | "solar";
 type CseSubTab = "overview" | "transactions";
 
 interface ParentSectionConfig {
@@ -52,6 +57,12 @@ const PARENT_SECTIONS: ParentSectionConfig[] = [
     icon: CandlestickChart,
   },
   {
+    id: "financials",
+    label: "Financials",
+    shortLabel: "Financials",
+    icon: Landmark,
+  },
+  {
     id: "solar",
     label: "Solar Performance",
     shortLabel: "Solar",
@@ -68,6 +79,10 @@ interface PortfolioCockpitProps {
   solarCycles?: SolarBillingCycle[];
   solarCalendarMonths?: SolarCalendarMonth[];
   solarConnected?: boolean;
+  financialsIncome?: FinancialMonthIncome[];
+  financialsCapital?: FinancialMonthCapital[];
+  financialsFys?: string[];
+  financialsConnected?: boolean;
   source: DataSourceMode;
   fetchedAt: string;
   warning?: string;
@@ -82,6 +97,10 @@ export function PortfolioCockpit({
   solarCycles = [],
   solarCalendarMonths = [],
   solarConnected = false,
+  financialsIncome = [],
+  financialsCapital = [],
+  financialsFys = [],
+  financialsConnected = false,
   source,
   warning,
 }: PortfolioCockpitProps) {
@@ -91,9 +110,10 @@ export function PortfolioCockpit({
       ...getAvailableFYs(rawData),
       ...getSheetAvailableFYs(sheetTransactions, sheetMonths),
       ...getSolarAvailableFYs(solarCycles),
+      ...financialsFys,
     ]);
     return Array.from(merged).sort((a, b) => b.localeCompare(a));
-  }, [rawData, sheetTransactions, sheetMonths, solarCycles]);
+  }, [rawData, sheetTransactions, sheetMonths, solarCycles, financialsFys]);
 
   const [activeSection, setActiveSection] = useState<ParentSectionId>("cse");
   const [cseSubTab, setCseSubTab] = useState<CseSubTab>("overview");
@@ -125,7 +145,11 @@ export function PortfolioCockpit({
   const { kpis } = overview;
 
   const isCurrentSectionLive =
-    activeSection === "solar" ? solarConnected : source === "live";
+    activeSection === "solar"
+      ? solarConnected
+      : activeSection === "financials"
+      ? financialsConnected
+      : source === "live";
 
   return (
     <div className="min-h-screen bg-[#F6F7FB] text-[#1A1D29]">
@@ -180,6 +204,8 @@ export function PortfolioCockpit({
                       className={`w-3.5 h-3.5 ${
                         active && section.id === "solar"
                           ? "text-[#D97706]"
+                          : active && section.id === "financials"
+                          ? "text-[#6741D9]"
                           : ""
                       }`}
                     />
@@ -195,7 +221,7 @@ export function PortfolioCockpit({
           <div className="flex items-center gap-2 flex-wrap justify-end">
             {/* FY Selector */}
             <div className="inline-flex items-center bg-[#F6F7FB] p-1 rounded-[9px] border border-[#ECEEF5]">
-              {availableFYs.slice(0, 3).map((fy) => (
+              {availableFYs.slice(0, 4).map((fy) => (
                 <button
                   key={fy}
                   type="button"
@@ -256,6 +282,14 @@ export function PortfolioCockpit({
             selectedFY={selectedFY}
             compact={compact}
             connected={solarConnected}
+          />
+        ) : activeSection === "financials" ? (
+          <FinancialsDashboard
+            incomeMonths={financialsIncome}
+            capitalMonths={financialsCapital}
+            selectedFY={selectedFY}
+            compact={compact}
+            connected={financialsConnected}
           />
         ) : (
           <>

@@ -1,16 +1,19 @@
 import { getStocksDataReadOnly } from "@/lib/kv";
 import { getSheetTransactionsReadOnly } from "@/lib/sheets";
 import { getSolarPerformanceReadOnly } from "@/lib/solar-sheets";
+import { getFinancialsDataReadOnly } from "@/lib/financials-sheets";
 import { PortfolioCockpit } from "@/components/PortfolioCockpit";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [kvResult, sheetResult, solarResult] = await Promise.all([
-    getStocksDataReadOnly(),
-    getSheetTransactionsReadOnly(),
-    getSolarPerformanceReadOnly(),
-  ]);
+  const [kvResult, sheetResult, solarResult, financialsResult] =
+    await Promise.all([
+      getStocksDataReadOnly(),
+      getSheetTransactionsReadOnly(),
+      getSolarPerformanceReadOnly(),
+      getFinancialsDataReadOnly(),
+    ]);
 
   return (
     <PortfolioCockpit
@@ -22,6 +25,10 @@ export default async function HomePage() {
       solarCycles={solarResult.cycles}
       solarCalendarMonths={solarResult.calendarMonths}
       solarConnected={solarResult.connected}
+      financialsIncome={financialsResult.incomeMonths}
+      financialsCapital={financialsResult.capitalMonths}
+      financialsFys={financialsResult.fys}
+      financialsConnected={financialsResult.connected}
       source={kvResult.source}
       fetchedAt={kvResult.fetchedAt}
       warning={kvResult.warning}
