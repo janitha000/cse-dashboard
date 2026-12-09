@@ -24,6 +24,7 @@ import {
   Briefcase,
   Coins,
   ExternalLink,
+  Gift,
   Landmark,
   LayoutDashboard,
   PieChart as PieChartIcon,
@@ -294,8 +295,8 @@ export function FinancialsDashboard({
         </div>
       </div>
 
-      {/* Row 1: 4 Hero KPI Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Row 1: 5 Hero KPI Cards (Net Worth, Passive, Other Income, Salary, Total Inflow) */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <KpiCard
           label={`Net Worth · ${kpis.latestCapitalLabel}`}
           value={
@@ -311,22 +312,20 @@ export function FinancialsDashboard({
           deltaPositive={kpis.netWorthChange >= 0}
           subtitle={
             kpis.capitalMonthCount > 0
-              ? `${formatSignedLKR(kpis.netWorthChange, compact)} change · ${kpis.capitalMonthCount} ${kpis.capitalMonthCount === 1 ? "month" : "months"} tracked`
-              : "Net Worth tracking begins Dec '24"
+              ? `${formatSignedLKR(kpis.netWorthChange, compact)} · ${kpis.capitalMonthCount} mos`
+              : "Tracked from Dec '24"
           }
           tone="cobalt"
           icon={<Landmark className="w-5 h-5" />}
         />
 
         <KpiCard
-          label="Passive & Investment Income"
+          label="Passive Income"
           value={formatLKR(kpis.totalPassive, compact)}
           deltaText={`${formatLKR(kpis.avgMonthlyPassive, true)}/mo`}
           deltaPositive={true}
           subtitle={
-            kpis.totalSeveranceOther > 0
-              ? `+${formatLKR(kpis.totalSeveranceOther, compact)} severance/other · Peak ${kpis.bestPassiveMonth?.label || "—"}`
-              : kpis.bestPassiveMonth
+            kpis.bestPassiveMonth
               ? `Peak ${formatLKR(kpis.bestPassiveMonth.amount, compact)} (${kpis.bestPassiveMonth.label})`
               : `${kpis.passiveMonthCount} active months`
           }
@@ -335,11 +334,29 @@ export function FinancialsDashboard({
         />
 
         <KpiCard
+          label="Other Income"
+          value={formatLKR(kpis.totalOtherIncome, compact)}
+          deltaText={
+            kpis.totalOtherIncomeUsd > 0
+              ? formatUSD(kpis.totalOtherIncomeUsd, compact)
+              : undefined
+          }
+          deltaPositive={true}
+          subtitle={
+            kpis.otherIncomeMonthCount > 0
+              ? `Severance & one-off · ${kpis.otherIncomeMonthCount} ${kpis.otherIncomeMonthCount === 1 ? "entry" : "entries"}`
+              : "No one-off income in scope"
+          }
+          tone="coral"
+          icon={<Gift className="w-5 h-5" />}
+        />
+
+        <KpiCard
           label={`Active Salary · ${salaryScopeLabel}`}
           value={formatLKR(kpis.totalSalaryLkr, compact)}
           deltaText={formatUSD(kpis.totalSalaryUsd, compact)}
           deltaPositive={true}
-          subtitle={`Avg ${formatLKR(kpis.avgMonthlySalaryLkr, compact)}/mo (${formatUSD(kpis.avgMonthlySalaryUsd, false)}/mo)`}
+          subtitle={`Avg ${formatLKR(kpis.avgMonthlySalaryLkr, compact)}/mo (${formatUSD(kpis.avgMonthlySalaryUsd, false)})`}
           tone="amber"
           icon={<Briefcase className="w-5 h-5" />}
         />
@@ -347,9 +364,13 @@ export function FinancialsDashboard({
         <KpiCard
           label={`Total Inflow · ${salaryScopeLabel}`}
           value={formatLKR(kpis.totalCombinedIncome, compact)}
-          deltaText={`${kpis.passiveSharePct.toFixed(1)}% non-salary`}
+          deltaText={`${kpis.passiveSharePct.toFixed(1)}% passive`}
           deltaPositive={true}
-          subtitle={`Passive/Other ${formatLKR(kpis.totalPassive + kpis.totalSeveranceOther, compact)} · Salary ${formatLKR(kpis.totalSalaryLkr, compact)}`}
+          subtitle={
+            kpis.totalOtherIncome > 0
+              ? `Passive ${formatLKR(kpis.totalPassive, compact)} · Other ${formatLKR(kpis.totalOtherIncome, compact)}`
+              : `Passive ${formatLKR(kpis.totalPassive, compact)} · Salary ${formatLKR(kpis.totalSalaryLkr, compact)}`
+          }
           tone="violet"
           icon={<Wallet className="w-5 h-5" />}
         />
@@ -671,10 +692,10 @@ export function FinancialsDashboard({
                   <span className="w-2.5 h-2.5 rounded-sm bg-[#20C997]" />
                   Passive / Investment
                 </span>
-                {kpis.totalSeveranceOther > 0 && (
+                {kpis.totalOtherIncome > 0 && (
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-sm bg-[#E64980]" />
-                    Severance / Other
+                    Other Income (Severance)
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1.5">
@@ -688,10 +709,10 @@ export function FinancialsDashboard({
             <div className="lg:col-span-4 beta-card p-5 flex flex-col justify-between">
               <div>
                 <h2 className="text-[14px] font-bold text-[#1A1D29]">
-                  Passive &amp; Other Income Mix
+                  Passive Income Mix
                 </h2>
                 <p className="text-[11.5px] text-[#8A94A6]">
-                  Breakdown by investment stream
+                  Investment streams only (excludes Other Income)
                 </p>
 
                 <div className="h-[168px] relative mt-2">
@@ -725,13 +746,10 @@ export function FinancialsDashboard({
                   </ResponsiveContainer>
                   <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                     <span className="text-[10px] font-medium text-[#8A94A6]">
-                      Non-Salary
+                      Passive
                     </span>
                     <span className="text-[15px] font-bold text-[#1A1D29] tabular-nums">
-                      {formatLKR(
-                        kpis.totalPassive + kpis.totalSeveranceOther,
-                        true
-                      )}
+                      {formatLKR(kpis.totalPassive, true)}
                     </span>
                   </div>
                 </div>
@@ -768,14 +786,14 @@ export function FinancialsDashboard({
       {subView === "income" && (
         <>
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Passive Income Stacked by Source */}
+            {/* Passive & Other Income Stacked by Source */}
             <div className="lg:col-span-7 beta-card p-5">
               <div className="mb-4">
                 <h2 className="text-[14px] font-bold text-[#1A1D29]">
-                  Monthly Passive &amp; Investment Income by Source
+                  Monthly Passive &amp; Other Income by Source
                 </h2>
                 <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
-                  LKR FDs, CAL Unit Trusts, Treasury Bills, USD FDs, Dividends &amp; NDB Wealth (excluding WHT)
+                  LKR FDs, CAL UT, T-Bills, USD FDs, Dividends, NDB Wealth &amp; Other Income (Severance)
                 </p>
               </div>
               <div className="h-[280px] w-full">
@@ -821,6 +839,7 @@ export function FinancialsDashboard({
                     <Bar dataKey="dividends" stackId="p" name="Dividends" fill="#15AABF" maxBarSize={26} />
                     <Bar dataKey="ndbWealth" stackId="p" name="NDB Wealth" fill="#FD7E14" maxBarSize={26} />
                     <Bar dataKey="stockMarket" stackId="p" name="Stocks" fill="#FA5252" maxBarSize={26} />
+                    <Bar dataKey="severanceOther" stackId="p" name="Other Income" fill="#E64980" maxBarSize={26} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -974,8 +993,8 @@ export function FinancialsDashboard({
                         { key: "calUt", label: "CAL UT", align: "right" },
                         { key: "tBill", label: "T-Bills", align: "right" },
                         { key: "dividends", label: "Dividends", align: "right" },
-                        { key: "totalPassive", label: "Total Passive", align: "right" },
-                        { key: "severanceOther", label: "Other/Sev.", align: "right" },
+                        { key: "totalPassive", label: "Passive", align: "right" },
+                        { key: "severanceOther", label: "Other Income", align: "right" },
                         {
                           key: "activeSalaryLkr",
                           label: `Salary (${salaryScopeLabel})`,
@@ -1049,6 +1068,53 @@ export function FinancialsDashboard({
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr className="bg-[#F6F7FB] border-t border-[#ECEEF5] font-bold text-[#1A1D29]">
+                    <td className="px-3 py-2.5">Total ({sortedIncome.length})</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                      {formatLKR(
+                        incomeSeries.reduce((s, m) => s + m.lkrFd, 0),
+                        compact
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                      {formatLKR(
+                        incomeSeries.reduce((s, m) => s + m.usdFd, 0),
+                        compact
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                      {formatLKR(
+                        incomeSeries.reduce((s, m) => s + m.calUt, 0),
+                        compact
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                      {formatLKR(
+                        incomeSeries.reduce((s, m) => s + m.tBill, 0),
+                        compact
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                      {formatLKR(
+                        incomeSeries.reduce((s, m) => s + m.dividends, 0),
+                        compact
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right text-[#0CA678] tabular-nums whitespace-nowrap">
+                      {formatLKR(kpis.totalPassive, compact)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right text-[#E64980] tabular-nums whitespace-nowrap">
+                      {formatLKR(kpis.totalOtherIncome, compact)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right text-[#3B5BDB] tabular-nums whitespace-nowrap">
+                      {formatLKR(kpis.totalSalaryLkr, compact)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                      {formatLKR(kpis.totalCombinedIncome, compact)}
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </section>

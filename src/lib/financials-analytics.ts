@@ -42,9 +42,12 @@ export type FinancialsKpis = {
   // Passive / Investment Income
   totalPassive: number;
   avgMonthlyPassive: number;
-  totalSeveranceOther: number;
   passiveMonthCount: number;
   bestPassiveMonth?: { label: string; amount: number };
+  // Other Income (apart from Passive Income, e.g. Severance / One-Off)
+  totalOtherIncome: number;
+  totalOtherIncomeUsd: number;
+  otherIncomeMonthCount: number;
   // Active Salary (scoped to household / janitha / vindya)
   totalSalaryLkr: number;
   totalSalaryUsd: number;
@@ -158,7 +161,14 @@ export function buildFinancialsDashboard(
       : 0;
 
   const totalPassive = incomeSeries.reduce((s, m) => s + m.totalPassive, 0);
-  const totalSeveranceOther = incomeSeries.reduce((s, m) => s + m.severanceOther, 0);
+  const totalOtherIncome = incomeSeries.reduce((s, m) => s + m.severanceOther, 0);
+  const totalOtherIncomeUsd = incomeSeries.reduce(
+    (s, m) => s + m.severanceOtherUsd,
+    0
+  );
+  const otherIncomeMonthCount = incomeSeries.filter(
+    (m) => m.severanceOther > 0
+  ).length;
   const passiveActiveMonths = incomeSeries.filter((m) => m.totalPassive > 0);
   const avgMonthlyPassive =
     passiveActiveMonths.length > 0
@@ -184,13 +194,13 @@ export function buildFinancialsDashboard(
       ? totalSalaryUsd / salaryActiveMonths.length
       : 0;
 
-  const totalCombinedIncome = totalPassive + totalSeveranceOther + totalSalaryLkr;
+  const totalCombinedIncome = totalPassive + totalOtherIncome + totalSalaryLkr;
   const passiveSharePct =
     totalCombinedIncome > 0
-      ? ((totalPassive + totalSeveranceOther) / totalCombinedIncome) * 100
+      ? (totalPassive / totalCombinedIncome) * 100
       : 0;
 
-  // Passive & Other income source breakdown
+  // Pure Passive / Investment income source breakdown (apart from Other Income)
   const sourceSums: Record<string, number> = {
     lkrFd: incomeSeries.reduce((s, m) => s + m.lkrFd, 0),
     calUt: incomeSeries.reduce((s, m) => s + m.calUt, 0),
@@ -200,7 +210,6 @@ export function buildFinancialsDashboard(
     ndbWealth: incomeSeries.reduce((s, m) => s + m.ndbWealth, 0),
     stockMarket: incomeSeries.reduce((s, m) => s + m.stockMarket, 0),
     savingPlanner: incomeSeries.reduce((s, m) => s + m.savingPlanner, 0),
-    severanceOther: totalSeveranceOther,
   };
 
   const passiveGrandTotal = Object.values(sourceSums).reduce((s, v) => s + v, 0);
@@ -259,11 +268,13 @@ export function buildFinancialsDashboard(
       capitalMonthCount: scopedCapital.length,
       totalPassive,
       avgMonthlyPassive,
-      totalSeveranceOther,
       passiveMonthCount: passiveActiveMonths.length,
       bestPassiveMonth: bestPassiveRow
         ? { label: bestPassiveRow.label, amount: bestPassiveRow.totalPassive }
         : undefined,
+      totalOtherIncome,
+      totalOtherIncomeUsd,
+      otherIncomeMonthCount,
       totalSalaryLkr,
       totalSalaryUsd,
       avgMonthlySalaryLkr,

@@ -61,10 +61,10 @@ type SheetTabDef = {
 };
 
 const FALLBACK_TABS: SheetTabDef[] = [
-  { fy: "2023-24", name: "23/24", gid: "0" },
-  { fy: "2024-25", name: "24/25", gid: "791495995" },
-  { fy: "2025-26", name: "25/26", gid: "1782790329" },
-  { fy: "2026-27", name: "26/27", gid: "651608329" },
+  { fy: "2023/2024", name: "23/24", gid: "0" },
+  { fy: "2024/2025", name: "24/25", gid: "791495995" },
+  { fy: "2025/2026", name: "25/26", gid: "1782790329" },
+  { fy: "2026/2027", name: "26/27", gid: "651608329" },
 ];
 
 const FY_MONTH_OFFSETS: Array<{ mm: string; nextYear: boolean; short: string }> = [
@@ -130,7 +130,7 @@ function sum12(arr: number[]): number {
 function fyTabNameToFY(name: string): string | null {
   const m = name.replace(/\\\//g, "/").trim().match(/^(\d{2})\/(\d{2})$/);
   if (!m) return null;
-  return `20${m[1]}-${m[2]}`;
+  return `20${m[1]}/20${m[2]}`;
 }
 
 function buildMonthSlots(fy: string): Array<{ yearMonth: string; label: string }> {
@@ -355,10 +355,16 @@ export function parseFinancialsTabCsv(
     }
 
     if (section === "other_income" || section === "post_income_gap") {
-      // Check for severance / one-off extra income rows between Total Monthly Income and Salary (e.g. 26/27)
-      if (section === "post_income_gap") {
-        if (!label && sum12(vals) > 0) {
-          // Check if the next row is also unlabeled with LKR values (USD row + LKR row pair)
+      // Check for severance / one-off other income rows (unlabeled pair in gap OR explicitly labeled)
+      const isExplicitOther =
+        lower.includes("severance") ||
+        lower.includes("severence") ||
+        lower === "bonus" ||
+        lower === "other income";
+
+      if (section === "post_income_gap" || isExplicitOther) {
+        if ((!label || isExplicitOther) && sum12(vals) > 0) {
+          // Check if the next row is unlabeled with LKR values (USD row + LKR row pair)
           const nextRow = r + 1 < rows.length ? rows[r + 1] : null;
           const nextLabel = nextRow ? (nextRow[0] || "").trim() : "x";
           const nextVals = nextRow ? extract12Months(nextRow) : [];
@@ -368,7 +374,7 @@ export function parseFinancialsTabCsv(
               severanceLkr[i] += nextVals[i];
             }
             r++;
-          } else if (sum12(vals) >= 10_000) {
+          } else if (sum12(vals) >= 10_000 || isExplicitOther) {
             for (let i = 0; i < 12; i++) {
               severanceLkr[i] += vals[i];
             }
