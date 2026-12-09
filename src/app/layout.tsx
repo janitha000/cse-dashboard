@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CSE Portfolio Overview",
+  title: "Financial Dashboard · Read-Only",
   description:
-    "Read-only at-a-glance CSE portfolio overview focused on monthly portfolio growth, realized gains, and dividends.",
+    "Read-only personal financial dashboard covering CSE portfolio performance, transactions, solar performance, and more.",
 };
 
 export default function RootLayout({
