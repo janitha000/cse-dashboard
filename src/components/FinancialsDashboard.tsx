@@ -12,6 +12,7 @@ import {
   Line,
   Pie,
   PieChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -102,6 +103,8 @@ export function FinancialsDashboard({
   const [subView, setSubView] = useState<SubView>("overview");
   const [salaryScope, setSalaryScope] = useState<SalaryScope>("household");
   const [salaryCurrency, setSalaryCurrency] = useState<SalaryCurrency>("LKR");
+  const [nwEvolutionMode, setNwEvolutionMode] = useState<"lkr" | "pct">("lkr");
+  const [nwAllocView, setNwAllocView] = useState<"institution" | "category">("institution");
 
   const [incSortKey, setIncSortKey] = useState<IncomeSortKey>("yearMonth");
   const [incSortDir, setIncSortDir] = useState<SortDir>("desc");
@@ -126,7 +129,29 @@ export function FinancialsDashboard({
     capitalSeries,
     passiveSourceSlices,
     allocationSlices,
+    categoryAllocationSlices,
+    assetContributions,
+    netWorthStats,
   } = data;
+
+  const ndbBreakdownSeries = useMemo(
+    () => capitalSeries.filter((c) => c.hasNdbBreakdown),
+    [capitalSeries]
+  );
+
+  const yieldSeries = useMemo(
+    () => capitalSeries.filter((c) => c.annualizedYieldPct !== null),
+    [capitalSeries]
+  );
+
+  const activeNwAllocSlices =
+    nwAllocView === "category" ? categoryAllocationSlices : allocationSlices;
+
+  const maxAssetAbsDelta = useMemo(
+    () =>
+      assetContributions.reduce((m, a) => Math.max(m, Math.abs(a.delta)), 0),
+    [assetContributions]
+  );
 
   const sortedIncome = useMemo(() => {
     const arr = [...incomeSeries];
@@ -786,14 +811,14 @@ export function FinancialsDashboard({
       {subView === "income" && (
         <>
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Passive & Other Income Stacked by Source */}
+            {/* Passive Income Stacked by Source */}
             <div className="lg:col-span-7 beta-card p-5">
               <div className="mb-4">
                 <h2 className="text-[14px] font-bold text-[#1A1D29]">
-                  Monthly Passive &amp; Other Income by Source
+                  Monthly Passive Income by Source
                 </h2>
                 <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
-                  LKR FDs, CAL UT, T-Bills, USD FDs, Dividends, NDB Wealth &amp; Other Income (Severance)
+                  LKR FDs, CAL UT, T-Bills, USD FDs, Dividends, NDB Wealth &amp; Stocks
                 </p>
               </div>
               <div className="h-[280px] w-full">
@@ -839,7 +864,6 @@ export function FinancialsDashboard({
                     <Bar dataKey="dividends" stackId="p" name="Dividends" fill="#15AABF" maxBarSize={26} />
                     <Bar dataKey="ndbWealth" stackId="p" name="NDB Wealth" fill="#FD7E14" maxBarSize={26} />
                     <Bar dataKey="stockMarket" stackId="p" name="Stocks" fill="#FA5252" maxBarSize={26} />
-                    <Bar dataKey="severanceOther" stackId="p" name="Other Income" fill="#E64980" maxBarSize={26} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -1124,116 +1148,755 @@ export function FinancialsDashboard({
       {/* ==================== NET WORTH SUB-VIEW ==================== */}
       {subView === "networth" && (
         <>
-          <section className="beta-card p-5">
-            <div className="mb-4">
-              <h2 className="text-[14px] font-bold text-[#1A1D29]">
-                Asset Class Evolution
-              </h2>
-              <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
-                Stacked capital distribution across NDB Bank, CAL Unit Trusts, Treasury Bills, Stock Market, NDB Wealth &amp; Commercial Bank
-              </p>
-            </div>
+          {capitalSeries.length === 0 ? (
+            <section className="beta-card p-10 text-center text-[12.5px] text-[#8A94A6]">
+              No Net Worth snapshots in this FY. Switch to All-Time or FY 24/25+.
+            </section>
+          ) : (
+            <>
+              {/* Row 1: Asset Class Evolution (8 cols) + Asset Allocation Donut (4 cols) */}
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-8 beta-card p-5">
+                  <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
+                    <div>
+                      <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                        Asset Class Evolution
+                      </h2>
+                      <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                        {nwEvolutionMode === "lkr"
+                          ? "Stacked capital balances across NDB Bank, CAL UT, Stock Market, T-Bills, NDB Wealth & Commercial"
+                          : "100% stacked portfolio weight shift across asset classes over time"}
+                      </p>
+                    </div>
+                    <div className="inline-flex items-center bg-[#F6F7FB] p-0.5 rounded-[7px] border border-[#ECEEF5]">
+                      {(
+                        [
+                          { id: "lkr", label: "LKR" },
+                          { id: "pct", label: "% Share" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setNwEvolutionMode(opt.id)}
+                          className={`px-2.5 py-1 rounded-[5px] text-[11px] font-semibold transition-all ${
+                            nwEvolutionMode === opt.id
+                              ? "bg-white text-[#3B5BDB] shadow-[0_1px_2px_rgba(24,39,75,0.08)]"
+                              : "text-[#8A94A6] hover:text-[#1A1D29]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-            {capitalSeries.length === 0 ? (
-              <div className="h-[280px] flex items-center justify-center text-[12.5px] text-[#8A94A6]">
-                No Net Worth snapshots in this FY. Switch to All-Time or FY 24/25+.
-              </div>
-            ) : (
-              <div className="h-[300px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={capitalSeries}
-                    margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke="#ECEEF5"
-                    />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 11, fill: "#8A94A6" }}
-                      axisLine={{ stroke: "#ECEEF5" }}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tickFormatter={formatAxisLKR}
-                      tick={{ fontSize: 11, fill: "#8A94A6" }}
-                      axisLine={false}
-                      tickLine={false}
-                      width={52}
-                    />
-                    <Tooltip
-                      formatter={(val, name) => [
-                        formatLKR(Number(val), false),
-                        String(name),
-                      ]}
-                      contentStyle={{
-                        borderRadius: "10px",
-                        border: "1px solid #ECEEF5",
-                        boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
-                        fontSize: "12px",
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="ndbTotal"
-                      stackId="nw"
-                      name="NDB Bank"
-                      stroke="#3B5BDB"
-                      fill="#3B5BDB"
-                      fillOpacity={0.75}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="calUt"
-                      stackId="nw"
-                      name="CAL UT"
-                      stroke="#15AABF"
-                      fill="#15AABF"
-                      fillOpacity={0.75}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="stockMarket"
-                      stackId="nw"
-                      name="Stock Market"
-                      stroke="#20C997"
-                      fill="#20C997"
-                      fillOpacity={0.75}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="treasuryBills"
-                      stackId="nw"
-                      name="Treasury Bills"
-                      stroke="#F59F00"
-                      fill="#F59F00"
-                      fillOpacity={0.75}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="commercial"
-                      stackId="nw"
-                      name="Commercial Bank"
-                      stroke="#868E96"
-                      fill="#868E96"
-                      fillOpacity={0.75}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="ndbWealth"
-                      stackId="nw"
-                      name="NDB Wealth"
-                      stroke="#FD7E14"
-                      fill="#FD7E14"
-                      fillOpacity={0.75}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </section>
+                  <div className="h-[290px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={capitalSeries}
+                        margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          vertical={false}
+                          stroke="#ECEEF5"
+                        />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={{ stroke: "#ECEEF5" }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          domain={nwEvolutionMode === "pct" ? [0, 100] : undefined}
+                          tickFormatter={(v) =>
+                            nwEvolutionMode === "pct"
+                              ? `${Math.round(Number(v))}%`
+                              : formatAxisLKR(Number(v))
+                          }
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={false}
+                          tickLine={false}
+                          width={52}
+                        />
+                        <Tooltip
+                          formatter={(val, name) => [
+                            nwEvolutionMode === "pct"
+                              ? `${Number(val).toFixed(1)}%`
+                              : formatLKR(Number(val), false),
+                            String(name),
+                          ]}
+                          contentStyle={{
+                            borderRadius: "10px",
+                            border: "1px solid #ECEEF5",
+                            boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                            fontSize: "12px",
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey={nwEvolutionMode === "pct" ? "ndbPct" : "ndbTotal"}
+                          stackId="nw"
+                          name="NDB Bank"
+                          stroke="#3B5BDB"
+                          fill="#3B5BDB"
+                          fillOpacity={0.78}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey={nwEvolutionMode === "pct" ? "calUtPct" : "calUt"}
+                          stackId="nw"
+                          name="CAL UT"
+                          stroke="#15AABF"
+                          fill="#15AABF"
+                          fillOpacity={0.78}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey={
+                            nwEvolutionMode === "pct"
+                              ? "stockMarketPct"
+                              : "stockMarket"
+                          }
+                          stackId="nw"
+                          name="Stock Market"
+                          stroke="#20C997"
+                          fill="#20C997"
+                          fillOpacity={0.78}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey={
+                            nwEvolutionMode === "pct"
+                              ? "treasuryBillsPct"
+                              : "treasuryBills"
+                          }
+                          stackId="nw"
+                          name="Treasury Bills"
+                          stroke="#F59F00"
+                          fill="#F59F00"
+                          fillOpacity={0.78}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey={
+                            nwEvolutionMode === "pct" ? "commercialPct" : "commercial"
+                          }
+                          stackId="nw"
+                          name="Commercial Bank"
+                          stroke="#868E96"
+                          fill="#868E96"
+                          fillOpacity={0.78}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey={
+                            nwEvolutionMode === "pct" ? "ndbWealthPct" : "ndbWealth"
+                          }
+                          stackId="nw"
+                          name="NDB Wealth"
+                          stroke="#FD7E14"
+                          fill="#FD7E14"
+                          fillOpacity={0.78}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="mt-3 pt-3 border-t border-[#F0F2F7] flex items-center gap-4 flex-wrap text-[11.5px] text-[#5A6478]">
+                    {[
+                      { label: "NDB Bank", color: "#3B5BDB" },
+                      { label: "CAL UT", color: "#15AABF" },
+                      { label: "Stock Market", color: "#20C997" },
+                      { label: "Treasury Bills", color: "#F59F00" },
+                      { label: "Commercial Bank", color: "#868E96" },
+                      { label: "NDB Wealth", color: "#FD7E14" },
+                    ].map((item) => (
+                      <span
+                        key={item.label}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-sm"
+                          style={{ backgroundColor: item.color }}
+                        />
+                        {item.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Allocation Donut with Account / Category Toggle */}
+                <div className="lg:col-span-4 beta-card p-5 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                          Current Allocation
+                        </h2>
+                        <p className="text-[11.5px] text-[#8A94A6]">
+                          Latest · {kpis.latestCapitalLabel}
+                        </p>
+                      </div>
+                      <div className="inline-flex items-center bg-[#F6F7FB] p-0.5 rounded-[7px] border border-[#ECEEF5]">
+                        {(
+                          [
+                            { id: "institution", label: "Account" },
+                            { id: "category", label: "Category" },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setNwAllocView(opt.id)}
+                            className={`px-2 py-0.5 rounded-[5px] text-[10.5px] font-semibold transition-all ${
+                              nwAllocView === opt.id
+                                ? "bg-white text-[#3B5BDB] shadow-[0_1px_2px_rgba(24,39,75,0.08)]"
+                                : "text-[#8A94A6] hover:text-[#1A1D29]"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="h-[175px] relative mt-2">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={activeNwAllocSlices}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={52}
+                            outerRadius={75}
+                            paddingAngle={2}
+                            strokeWidth={0}
+                          >
+                            {activeNwAllocSlices.map((s) => (
+                              <Cell key={s.key} fill={s.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(val) => formatLKR(Number(val), false)}
+                            contentStyle={{
+                              borderRadius: "10px",
+                              border: "1px solid #ECEEF5",
+                              boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                              fontSize: "12px",
+                            }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                        <span className="text-[10px] font-medium text-[#8A94A6]">
+                          Net Worth
+                        </span>
+                        <span className="text-[15px] font-bold text-[#1A1D29] tabular-nums">
+                          {formatLKR(kpis.latestNetWorth, true)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 pt-2.5 border-t border-[#F0F2F7] space-y-1.5 max-h-[165px] overflow-y-auto pr-1">
+                    {activeNwAllocSlices.map((s) => (
+                      <div
+                        key={s.key}
+                        className="flex items-center justify-between gap-2 text-[11.5px]"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-[#5A6478] truncate">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: s.color }}
+                          />
+                          <span className="truncate">{s.name}</span>
+                        </span>
+                        <span className="font-semibold text-[#1A1D29] tabular-nums shrink-0">
+                          {formatLKR(s.value, compact)}{" "}
+                          <span className="text-[#8A94A6] font-normal">
+                            ({s.pct.toFixed(1)}%)
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+
+              {/* Row 2: Monthly Net Worth Velocity (7 cols) + Growth Attribution by Asset (5 cols) */}
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-7 beta-card p-5">
+                  <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
+                    <div>
+                      <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                        Monthly Net Worth Growth (MoM)
+                      </h2>
+                      <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                        Month-over-month LKR net worth delta with 3-month rolling average
+                      </p>
+                    </div>
+                    {netWorthStats.totalMomMonths > 0 && (
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span className="px-2 py-0.5 rounded-full bg-[#F6F7FB] border border-[#ECEEF5] text-[#5A6478] font-medium tabular-nums">
+                          Avg {formatSignedLKR(netWorthStats.avgMomChange, true)}/mo
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#E6FCF5] text-[#0CA678] font-semibold tabular-nums">
+                          {netWorthStats.positiveMomMonths}/{netWorthStats.totalMomMonths} up
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="h-[265px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart
+                        data={capitalSeries}
+                        margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          vertical={false}
+                          stroke="#ECEEF5"
+                        />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={{ stroke: "#ECEEF5" }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tickFormatter={formatAxisLKR}
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={false}
+                          tickLine={false}
+                          width={52}
+                        />
+                        <ReferenceLine y={0} stroke="#CBD5E1" strokeWidth={1} />
+                        <Tooltip
+                          content={({ active, payload }) => {
+                            if (!active || !payload?.length) return null;
+                            const p = payload[0].payload as (typeof capitalSeries)[number];
+                            return (
+                              <div className="beta-tooltip px-3.5 py-2.5 text-[12px] space-y-1.5 min-w-[205px]">
+                                <div className="font-bold text-[#1A1D29] border-b border-[#F0F2F7] pb-1">
+                                  {p.label}
+                                </div>
+                                <div className="flex justify-between gap-4">
+                                  <span className="text-[#5A6478]">MoM Change</span>
+                                  <span
+                                    className={`font-bold tabular-nums ${
+                                      p.momChange >= 0
+                                        ? "text-[#0CA678]"
+                                        : "text-[#E03131]"
+                                    }`}
+                                  >
+                                    {formatSignedLKR(p.momChange, false)} (
+                                    {formatPct(p.momChangePct)})
+                                  </span>
+                                </div>
+                                <div className="flex justify-between gap-4">
+                                  <span className="text-[#5A6478]">3M Rolling Avg</span>
+                                  <span className="font-semibold text-[#1A1D29] tabular-nums">
+                                    {formatSignedLKR(p.rolling3mMomAvg, compact)}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between gap-4 pt-1 border-t border-[#F0F2F7] text-[11px] text-[#5A6478]">
+                                  <span>Ending Net Worth</span>
+                                  <span className="tabular-nums font-medium text-[#1A1D29]">
+                                    {formatLKR(p.totalNetWorth, true)}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          }}
+                        />
+                        <Bar
+                          dataKey="momChange"
+                          name="MoM Change"
+                          radius={[4, 4, 4, 4]}
+                          maxBarSize={26}
+                        >
+                          {capitalSeries.map((c) => (
+                            <Cell
+                              key={c.yearMonth}
+                              fill={c.momChange >= 0 ? "#20C997" : "#FA5252"}
+                            />
+                          ))}
+                        </Bar>
+                        <Line
+                          type="monotone"
+                          dataKey="rolling3mMomAvg"
+                          name="3M Rolling Avg"
+                          stroke="#1A1D29"
+                          strokeWidth={2}
+                          strokeDasharray="4 3"
+                          dot={false}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="mt-3 pt-3 border-t border-[#F0F2F7] flex items-center justify-between gap-3 flex-wrap text-[11.5px] text-[#5A6478]">
+                    <div className="flex items-center gap-4">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-[#20C997]" />
+                        Gain
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-[#FA5252]" />
+                        Drawdown
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-4 h-0.5 border-t-2 border-dashed border-[#1A1D29]" />
+                        3M Rolling Avg
+                      </span>
+                    </div>
+                    {netWorthStats.bestMomMonth && (
+                      <span className="text-[11px] text-[#8A94A6] tabular-nums">
+                        Best:{" "}
+                        <strong className="text-[#0CA678]">
+                          {formatSignedLKR(netWorthStats.bestMomMonth.amount, true)}
+                        </strong>{" "}
+                        ({netWorthStats.bestMomMonth.label})
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Growth Attribution by Asset */}
+                <div className="lg:col-span-5 beta-card p-5 flex flex-col justify-between">
+                  <div>
+                    <div className="mb-4">
+                      <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                        Period Growth Attribution
+                      </h2>
+                      <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                        {netWorthStats.baseCapitalLabel
+                          ? `Net change by asset class (${netWorthStats.baseCapitalLabel} → ${kpis.latestCapitalLabel})`
+                          : "Net change by asset class across selected period"}
+                      </p>
+                    </div>
+
+                    {assetContributions.length === 0 ? (
+                      <div className="h-[240px] flex items-center justify-center text-[12px] text-[#8A94A6]">
+                        Need at least 2 snapshots to compare period growth.
+                      </div>
+                    ) : (
+                      <div className="space-y-3.5">
+                        {assetContributions.map((item) => {
+                          const widthPct =
+                            maxAssetAbsDelta > 0
+                              ? Math.max(
+                                  4,
+                                  (Math.abs(item.delta) / maxAssetAbsDelta) * 100
+                                )
+                              : 0;
+                          const isPos = item.delta >= 0;
+                          return (
+                            <div key={item.key} className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-[12px]">
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-[#1A1D29] truncate">
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: item.color }}
+                                  />
+                                  <span className="truncate">{item.name}</span>
+                                </span>
+                                <span
+                                  className={`font-bold tabular-nums shrink-0 ${
+                                    isPos ? "text-[#0CA678]" : "text-[#E03131]"
+                                  }`}
+                                >
+                                  {formatSignedLKR(item.delta, compact)}
+                                  {item.deltaPct !== null && (
+                                    <span className="text-[10.5px] font-medium opacity-80 ml-1">
+                                      ({formatPct(item.deltaPct)})
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                              <div className="h-2 w-full bg-[#F1F3F9] rounded-full overflow-hidden">
+                                <div
+                                  className="h-full rounded-full transition-all"
+                                  style={{
+                                    width: `${widthPct}%`,
+                                    backgroundColor: isPos
+                                      ? item.color
+                                      : "#FA5252",
+                                  }}
+                                />
+                              </div>
+                              <div className="flex items-center justify-between text-[10.5px] text-[#8A94A6] tabular-nums">
+                                <span>Start: {formatLKR(item.startValue, true)}</span>
+                                <span>Now: {formatLKR(item.endValue, true)}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {assetContributions.length > 0 && (
+                    <div className="mt-4 pt-3 border-t border-[#F0F2F7] flex items-center justify-between text-[12px]">
+                      <span className="font-semibold text-[#5A6478]">
+                        Total Period Change
+                      </span>
+                      <span
+                        className={`font-bold tabular-nums ${
+                          kpis.netWorthChange >= 0
+                            ? "text-[#0CA678]"
+                            : "text-[#E03131]"
+                        }`}
+                      >
+                        {formatSignedLKR(kpis.netWorthChange, compact)} (
+                        {formatPct(kpis.netWorthChangePct)})
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Row 3: NDB Bank Composition (6 cols) + Annualized Passive Yield on Capital (6 cols) */}
+              {(ndbBreakdownSeries.length > 0 || yieldSeries.length > 0) && (
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  {ndbBreakdownSeries.length > 0 && (
+                    <div
+                      className={`${
+                        yieldSeries.length > 0 ? "lg:col-span-6" : "lg:col-span-12"
+                      } beta-card p-5`}
+                    >
+                      <div className="mb-4">
+                        <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                          NDB Bank Composition
+                        </h2>
+                        <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                          Breakdown of NDB holdings across USD FDs, LKR FDs &amp; Savings
+                        </p>
+                      </div>
+
+                      <div className="h-[250px] w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={ndbBreakdownSeries}
+                            margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+                          >
+                            <CartesianGrid
+                              strokeDasharray="3 3"
+                              vertical={false}
+                              stroke="#ECEEF5"
+                            />
+                            <XAxis
+                              dataKey="label"
+                              tick={{ fontSize: 11, fill: "#8A94A6" }}
+                              axisLine={{ stroke: "#ECEEF5" }}
+                              tickLine={false}
+                            />
+                            <YAxis
+                              tickFormatter={formatAxisLKR}
+                              tick={{ fontSize: 11, fill: "#8A94A6" }}
+                              axisLine={false}
+                              tickLine={false}
+                              width={52}
+                            />
+                            <Tooltip
+                              formatter={(val, name) => [
+                                formatLKR(Number(val), false),
+                                String(name),
+                              ]}
+                              contentStyle={{
+                                borderRadius: "10px",
+                                border: "1px solid #ECEEF5",
+                                boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                                fontSize: "12px",
+                              }}
+                            />
+                            <Bar
+                              dataKey="ndbUsdFd"
+                              stackId="ndb"
+                              name="USD FDs"
+                              fill="#7950F2"
+                              maxBarSize={28}
+                            />
+                            <Bar
+                              dataKey="ndbLkrFd"
+                              stackId="ndb"
+                              name="LKR FDs"
+                              fill="#3B5BDB"
+                              maxBarSize={28}
+                            />
+                            <Bar
+                              dataKey="ndbSavings"
+                              stackId="ndb"
+                              name="Savings"
+                              fill="#748FFC"
+                              radius={[4, 4, 0, 0]}
+                              maxBarSize={28}
+                            />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      <div className="mt-3 pt-3 border-t border-[#F0F2F7] flex items-center gap-4 flex-wrap text-[11.5px] text-[#5A6478]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#7950F2]" />
+                          USD FDs
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#3B5BDB]" />
+                          LKR FDs
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#748FFC]" />
+                          Savings
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {yieldSeries.length > 0 && (
+                    <div
+                      className={`${
+                        ndbBreakdownSeries.length > 0
+                          ? "lg:col-span-6"
+                          : "lg:col-span-12"
+                      } beta-card p-5`}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-4 flex-wrap">
+                        <div>
+                          <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                            Implied Annualized Passive Yield
+                          </h2>
+                          <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                            (Monthly Passive Income × 12) ÷ Net Worth · capital efficiency
+                          </p>
+                        </div>
+                        {netWorthStats.avgAnnualizedYieldPct !== null && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#E6FCF5] text-[#0CA678] text-[11px] font-semibold tabular-nums">
+                            Avg {netWorthStats.avgAnnualizedYieldPct.toFixed(2)}% p.a.
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="h-[250px] w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ComposedChart
+                            data={yieldSeries}
+                            margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                          >
+                            <CartesianGrid
+                              strokeDasharray="3 3"
+                              vertical={false}
+                              stroke="#ECEEF5"
+                            />
+                            <XAxis
+                              dataKey="label"
+                              tick={{ fontSize: 11, fill: "#8A94A6" }}
+                              axisLine={{ stroke: "#ECEEF5" }}
+                              tickLine={false}
+                            />
+                            <YAxis
+                              tickFormatter={(v) => `${Number(v).toFixed(0)}%`}
+                              tick={{ fontSize: 11, fill: "#8A94A6" }}
+                              axisLine={false}
+                              tickLine={false}
+                              width={40}
+                            />
+                            {netWorthStats.avgAnnualizedYieldPct !== null && (
+                              <ReferenceLine
+                                y={netWorthStats.avgAnnualizedYieldPct}
+                                stroke="#8A94A6"
+                                strokeDasharray="4 4"
+                              />
+                            )}
+                            <Tooltip
+                              content={({ active, payload }) => {
+                                if (!active || !payload?.length) return null;
+                                const p = payload[0].payload as (typeof yieldSeries)[number];
+                                return (
+                                  <div className="beta-tooltip px-3.5 py-2.5 text-[12px] space-y-1.5 min-w-[205px]">
+                                    <div className="font-bold text-[#1A1D29] border-b border-[#F0F2F7] pb-1">
+                                      {p.label}
+                                    </div>
+                                    <div className="flex justify-between gap-4">
+                                      <span className="text-[#5A6478]">Annualized Yield</span>
+                                      <span className="font-bold text-[#0CA678] tabular-nums">
+                                        {p.annualizedYieldPct !== null
+                                          ? `${p.annualizedYieldPct.toFixed(2)}%`
+                                          : "—"}
+                                      </span>
+                                    </div>
+                                    {p.rolling3mYieldPct !== null && (
+                                      <div className="flex justify-between gap-4">
+                                        <span className="text-[#5A6478]">3M Rolling Avg</span>
+                                        <span className="font-semibold text-[#3B5BDB] tabular-nums">
+                                          {p.rolling3mYieldPct.toFixed(2)}%
+                                        </span>
+                                      </div>
+                                    )}
+                                    <div className="pt-1 border-t border-[#F0F2F7] space-y-0.5 text-[11px] text-[#5A6478]">
+                                      <div className="flex justify-between">
+                                        <span>Passive Income</span>
+                                        <span className="tabular-nums">
+                                          {formatLKR(p.monthlyPassive, true)}
+                                        </span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                        <span>Net Worth</span>
+                                        <span className="tabular-nums">
+                                          {formatLKR(p.totalNetWorth, true)}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              }}
+                            />
+                            <Bar
+                              dataKey="annualizedYieldPct"
+                              name="Monthly Yield (Ann.)"
+                              fill="#20C997"
+                              fillOpacity={0.35}
+                              radius={[4, 4, 0, 0]}
+                              maxBarSize={24}
+                            />
+                            <Line
+                              type="monotone"
+                              dataKey="rolling3mYieldPct"
+                              name="3M Rolling Yield"
+                              stroke="#3B5BDB"
+                              strokeWidth={2.2}
+                              dot={{ r: 3, fill: "#3B5BDB", strokeWidth: 0 }}
+                              activeDot={{ r: 5 }}
+                            />
+                          </ComposedChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      <div className="mt-3 pt-3 border-t border-[#F0F2F7] flex items-center gap-4 flex-wrap text-[11.5px] text-[#5A6478]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#20C997]/40" />
+                          Monthly Yield (Ann.)
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-3 h-0.5 bg-[#3B5BDB]" />
+                          3M Rolling Avg
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-4 h-0.5 border-t-2 border-dashed border-[#8A94A6]" />
+                          Period Mean
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+            </>
+          )}
 
           {/* Monthly Capital Ledger */}
           {capitalSeries.length > 0 && (

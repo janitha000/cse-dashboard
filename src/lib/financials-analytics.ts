@@ -24,6 +24,38 @@ export type IncomeSourceSlice = {
 export type CapitalSeriesPoint = FinancialMonthCapital & {
   momChange: number;
   momChangePct: number;
+  rolling3mMomAvg: number;
+  // Allocation % shares (0..100) for 100% stacked view
+  ndbPct: number;
+  calUtPct: number;
+  stockMarketPct: number;
+  treasuryBillsPct: number;
+  commercialPct: number;
+  ndbWealthPct: number;
+  // Cross-referenced passive income & annualized yield on net worth
+  monthlyPassive: number;
+  annualizedYieldPct: number | null;
+  rolling3mYieldPct: number | null;
+};
+
+export type AssetContribution = {
+  key: string;
+  name: string;
+  color: string;
+  startValue: number;
+  endValue: number;
+  delta: number;
+  deltaPct: number | null;
+};
+
+export type NetWorthStats = {
+  avgMomChange: number;
+  positiveMomMonths: number;
+  totalMomMonths: number;
+  bestMomMonth?: { label: string; amount: number; pct: number };
+  worstMomMonth?: { label: string; amount: number; pct: number };
+  avgAnnualizedYieldPct: number | null;
+  baseCapitalLabel?: string;
 };
 
 export type IncomeSeriesPoint = FinancialMonthIncome & {
@@ -64,6 +96,9 @@ export type FinancialsSummary = {
   capitalSeries: CapitalSeriesPoint[];
   passiveSourceSlices: IncomeSourceSlice[];
   allocationSlices: AllocationSlice[];
+  categoryAllocationSlices: AllocationSlice[];
+  assetContributions: AssetContribution[];
+  netWorthStats: NetWorthStats;
   latestCapital?: FinancialMonthCapital;
 };
 
@@ -104,19 +139,66 @@ export function buildFinancialsDashboard(
     (m) => selectedFY === "ALL" || m.fy === selectedFY
   );
 
+  // Build passive income lookup by yearMonth across all months for yield calculation
+  const passiveByMonth = new Map<string, number>();
+  for (const inc of allIncome) {
+    passiveByMonth.set(inc.yearMonth, inc.totalPassive);
+  }
+
   // If selectedFY has no capital rows (e.g. FY 23/24), fallback latest snapshot to overall latest for display clarity,
   // while keeping capitalSeries scoped to the selected FY.
-  const capitalSeries: CapitalSeriesPoint[] = scopedCapital.map((m, idx) => {
+  const rawCapitalSeries = scopedCapital.map((m, idx) => {
     // Find previous chronological month (even across FY boundary)
     const globalIdx = allCapital.findIndex((c) => c.yearMonth === m.yearMonth);
     const prev = globalIdx > 0 ? allCapital[globalIdx - 1] : idx > 0 ? scopedCapital[idx - 1] : undefined;
     const momChange = prev ? m.totalNetWorth - prev.totalNetWorth : 0;
     const momChangePct =
       prev && prev.totalNetWorth > 0 ? (momChange / prev.totalNetWorth) * 100 : 0;
+    const total = m.totalNetWorth > 0 ? m.totalNetWorth : 0;
+    const pctOf = (v: number) => (total > 0 ? (v / total) * 100 : 0);
+    const monthlyPassive = passiveByMonth.get(m.yearMonth) ?? 0;
+    const annualizedYieldPct =
+      total > 0 && monthlyPassive > 0 ? ((monthlyPassive * 12) / total) * 100 : null;
+
     return {
       ...m,
       momChange,
       momChangePct,
+      ndbPct: pctOf(m.ndbTotal),
+      calUtPct: pctOf(m.calUt),
+      stockMarketPct: pctOf(m.stockMarket),
+      treasuryBillsPct: pctOf(m.treasuryBills),
+      commercialPct: pctOf(m.commercial),
+      ndbWealthPct: pctOf(m.ndbWealth),
+      monthlyPassive,
+      annualizedYieldPct,
+    };
+  });
+
+  const capitalSeries: CapitalSeriesPoint[] = rawCapitalSeries.map((m, idx) => {
+    const winStart = Math.max(0, idx - 2);
+    const windowSlice = rawCapitalSeries.slice(winStart, idx + 1);
+    const momWindow = windowSlice.filter((_, wIdx) => {
+      const actualIdx = winStart + wIdx;
+      return actualIdx > 0 || m.momChange !== 0;
+    });
+    const rolling3mMomAvg =
+      momWindow.length > 0
+        ? momWindow.reduce((s, x) => s + x.momChange, 0) / momWindow.length
+        : 0;
+
+    const yieldWindow = windowSlice
+      .map((x) => x.annualizedYieldPct)
+      .filter((v): v is number => v !== null);
+    const rolling3mYieldPct =
+      yieldWindow.length > 0
+        ? yieldWindow.reduce((s, v) => s + v, 0) / yieldWindow.length
+        : null;
+
+    return {
+      ...m,
+      rolling3mMomAvg,
+      rolling3mYieldPct,
     };
   });
 
@@ -259,6 +341,149 @@ export function buildFinancialsDashboard(
     }
   }
 
+  // Asset Category Allocation (strategic grouping) from latest snapshot
+  const categoryAllocationSlices: AllocationSlice[] = [];
+  if (latestCapital) {
+    const catEntries: Array<{ key: string; name: string; color: string; value: number }> =
+      latestCapital.hasNdbBreakdown
+        ? [
+            {
+              key: "lkrFixed",
+              name: "LKR FDs & T-Bills",
+              color: "#3B5BDB",
+              value: latestCapital.ndbLkrFd + latestCapital.treasuryBills,
+            },
+            {
+              key: "usdFixed",
+              name: "USD Fixed Deposits",
+              color: "#7950F2",
+              value: latestCapital.ndbUsdFd,
+            },
+            {
+              key: "unitTrusts",
+              name: "Unit Trusts & Wealth",
+              color: "#15AABF",
+              value: latestCapital.calUt + latestCapital.ndbWealth,
+            },
+            {
+              key: "equities",
+              name: "Equities (CSE)",
+              color: "#20C997",
+              value: latestCapital.stockMarket,
+            },
+            {
+              key: "cash",
+              name: "Cash & Savings",
+              color: "#868E96",
+              value: latestCapital.ndbSavings + latestCapital.commercial,
+            },
+          ]
+        : [
+            {
+              key: "bankDeposits",
+              name: "Bank Deposits",
+              color: "#3B5BDB",
+              value: latestCapital.ndbTotal + latestCapital.commercial,
+            },
+            {
+              key: "unitTrusts",
+              name: "Unit Trusts & Wealth",
+              color: "#15AABF",
+              value: latestCapital.calUt + latestCapital.ndbWealth,
+            },
+            {
+              key: "tBills",
+              name: "Treasury Bills",
+              color: "#F59F00",
+              value: latestCapital.treasuryBills,
+            },
+            {
+              key: "equities",
+              name: "Equities (CSE)",
+              color: "#20C997",
+              value: latestCapital.stockMarket,
+            },
+          ];
+
+    const catTotal = catEntries.reduce((s, e) => s + e.value, 0);
+    for (const e of catEntries.filter((x) => x.value > 0).sort((a, b) => b.value - a.value)) {
+      categoryAllocationSlices.push({
+        key: e.key,
+        name: e.name,
+        color: e.color,
+        value: e.value,
+        pct: catTotal > 0 ? (e.value / catTotal) * 100 : 0,
+      });
+    }
+  }
+
+  // Period Growth Attribution by Asset (baseCapital -> latestCapital)
+  const assetContributions: AssetContribution[] = [];
+  if (latestCapital && baseCapital && latestCapital.yearMonth !== baseCapital.yearMonth) {
+    const keys: Array<{ key: keyof FinancialMonthCapital; colorKey: string }> = [
+      { key: "ndbTotal", colorKey: "ndbTotal" },
+      { key: "stockMarket", colorKey: "stockMarket" },
+      { key: "calUt", colorKey: "calUt" },
+      { key: "treasuryBills", colorKey: "treasuryBills" },
+      { key: "ndbWealth", colorKey: "ndbWealth" },
+      { key: "commercial", colorKey: "commercial" },
+    ];
+    for (const item of keys) {
+      const startValue = Number(baseCapital[item.key]) || 0;
+      const endValue = Number(latestCapital[item.key]) || 0;
+      const delta = endValue - startValue;
+      if (startValue === 0 && endValue === 0) continue;
+      assetContributions.push({
+        key: item.colorKey,
+        name: ASSET_COLORS[item.colorKey]?.name || item.colorKey,
+        color: ASSET_COLORS[item.colorKey]?.color || "#868E96",
+        startValue,
+        endValue,
+        delta,
+        deltaPct: startValue > 0 ? (delta / startValue) * 100 : null,
+      });
+    }
+    assetContributions.sort((a, b) => b.delta - a.delta);
+  }
+
+  // Net Worth MoM & Yield summary stats
+  const momPoints = capitalSeries.filter((c) => c.momChange !== 0);
+  const avgMomChange =
+    momPoints.length > 0
+      ? momPoints.reduce((s, c) => s + c.momChange, 0) / momPoints.length
+      : 0;
+  const positiveMomMonths = momPoints.filter((c) => c.momChange > 0).length;
+  const bestMomRow =
+    momPoints.length > 0
+      ? momPoints.reduce((best, cur) => (cur.momChange > best.momChange ? cur : best))
+      : undefined;
+  const worstMomRow =
+    momPoints.length > 0
+      ? momPoints.reduce((worst, cur) => (cur.momChange < worst.momChange ? cur : worst))
+      : undefined;
+
+  const yieldPoints = capitalSeries
+    .map((c) => c.annualizedYieldPct)
+    .filter((v): v is number => v !== null);
+  const avgAnnualizedYieldPct =
+    yieldPoints.length > 0
+      ? yieldPoints.reduce((s, v) => s + v, 0) / yieldPoints.length
+      : null;
+
+  const netWorthStats: NetWorthStats = {
+    avgMomChange,
+    positiveMomMonths,
+    totalMomMonths: momPoints.length,
+    bestMomMonth: bestMomRow
+      ? { label: bestMomRow.label, amount: bestMomRow.momChange, pct: bestMomRow.momChangePct }
+      : undefined,
+    worstMomMonth: worstMomRow
+      ? { label: worstMomRow.label, amount: worstMomRow.momChange, pct: worstMomRow.momChangePct }
+      : undefined,
+    avgAnnualizedYieldPct,
+    baseCapitalLabel: baseCapital?.label,
+  };
+
   return {
     kpis: {
       latestNetWorth,
@@ -286,6 +511,9 @@ export function buildFinancialsDashboard(
     capitalSeries,
     passiveSourceSlices,
     allocationSlices,
+    categoryAllocationSlices,
+    assetContributions,
+    netWorthStats,
     latestCapital,
   };
 }
