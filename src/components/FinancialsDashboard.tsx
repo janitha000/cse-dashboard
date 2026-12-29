@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -105,6 +105,45 @@ export function FinancialsDashboard({
   const [salaryCurrency, setSalaryCurrency] = useState<SalaryCurrency>("LKR");
   const [nwEvolutionMode, setNwEvolutionMode] = useState<"lkr" | "pct">("lkr");
   const [nwAllocView, setNwAllocView] = useState<"institution" | "category">("institution");
+  const [passiveBaselineInput, setPassiveBaselineInput] = useState<string>("400,000");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("financials.passiveIncomeBaseline");
+      if (saved !== null) {
+        setPassiveBaselineInput(saved);
+      }
+    } catch {
+      // Ignore storage access issues
+    }
+  }, []);
+
+  const handlePassiveBaselineChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.,]/g, "");
+    setPassiveBaselineInput(cleaned);
+    try {
+      window.localStorage.setItem("financials.passiveIncomeBaseline", cleaned);
+    } catch {
+      // Ignore storage access issues
+    }
+  };
+
+  const passiveBaseline = useMemo(() => {
+    const numeric = Number(passiveBaselineInput.replace(/,/g, "").trim());
+    return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+  }, [passiveBaselineInput]);
+
+  const handlePassiveBaselineBlur = () => {
+    if (passiveBaseline !== null) {
+      const formatted = Math.round(passiveBaseline).toLocaleString("en-US");
+      setPassiveBaselineInput(formatted);
+      try {
+        window.localStorage.setItem("financials.passiveIncomeBaseline", formatted);
+      } catch {
+        // Ignore storage access issues
+      }
+    }
+  };
 
   const [incSortKey, setIncSortKey] = useState<IncomeSortKey>("yearMonth");
   const [incSortDir, setIncSortDir] = useState<SortDir>("desc");
@@ -813,19 +852,54 @@ export function FinancialsDashboard({
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Passive Income Stacked by Source */}
             <div className="lg:col-span-7 beta-card p-5">
-              <div className="mb-4">
-                <h2 className="text-[14px] font-bold text-[#1A1D29]">
-                  Monthly Passive Income by Source
-                </h2>
-                <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
-                  LKR FDs, CAL UT, T-Bills, USD FDs, Dividends, NDB Wealth &amp; Stocks
-                </p>
+              <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
+                <div>
+                  <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                    Monthly Passive Income by Source
+                  </h2>
+                  <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                    LKR FDs, CAL UT, T-Bills, USD FDs, Dividends, NDB Wealth &amp; Stocks
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-1.5 bg-[#F6F7FB] px-2 py-1 rounded-[7px] border border-[#ECEEF5] focus-within:border-[#3B5BDB] focus-within:bg-white transition-colors">
+                  <span
+                    className="w-3.5 border-t-2 border-dashed border-[#1A1D29] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="text-[11px] font-semibold text-[#5A6478] shrink-0">
+                    Baseline
+                  </span>
+                  <span className="text-[10.5px] font-medium text-[#8A94A6] shrink-0">
+                    LKR
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={passiveBaselineInput}
+                    onChange={(e) => handlePassiveBaselineChange(e.target.value)}
+                    onBlur={handlePassiveBaselineBlur}
+                    placeholder="400,000"
+                    aria-label="Monthly passive income baseline in LKR"
+                    className="w-[78px] bg-transparent text-[11.5px] font-semibold text-[#1A1D29] tabular-nums text-right focus:outline-none placeholder:text-[#8A94A6]/70"
+                  />
+                  {passiveBaselineInput && (
+                    <button
+                      type="button"
+                      onClick={() => handlePassiveBaselineChange("")}
+                      aria-label="Clear baseline"
+                      title="Clear baseline"
+                      className="text-[11px] leading-none text-[#8A94A6] hover:text-[#1A1D29] px-0.5"
+                    >
+                      ×
+                    </button>
+                  )}
+                </label>
               </div>
               <div className="h-[280px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={incomeSeries}
-                    margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+                    margin={{ top: 14, right: 8, left: 0, bottom: 4 }}
                   >
                     <CartesianGrid
                       strokeDasharray="3 3"
@@ -844,6 +918,15 @@ export function FinancialsDashboard({
                       axisLine={false}
                       tickLine={false}
                       width={48}
+                      domain={
+                        passiveBaseline !== null
+                          ? [
+                              0,
+                              (dataMax: number) =>
+                                Math.max(dataMax, passiveBaseline * 1.08),
+                            ]
+                          : [0, "auto"]
+                      }
                     />
                     <Tooltip
                       formatter={(val, name) => [
@@ -864,6 +947,22 @@ export function FinancialsDashboard({
                     <Bar dataKey="dividends" stackId="p" name="Dividends" fill="#15AABF" maxBarSize={26} />
                     <Bar dataKey="ndbWealth" stackId="p" name="NDB Wealth" fill="#FD7E14" maxBarSize={26} />
                     <Bar dataKey="stockMarket" stackId="p" name="Stocks" fill="#FA5252" maxBarSize={26} />
+                    {passiveBaseline !== null && (
+                      <ReferenceLine
+                        y={passiveBaseline}
+                        stroke="#1A1D29"
+                        strokeWidth={1.5}
+                        strokeDasharray="6 4"
+                        ifOverflow="extendDomain"
+                        label={{
+                          value: `Baseline ${formatLKR(passiveBaseline, compact)}`,
+                          position: "insideTopRight",
+                          fill: "#1A1D29",
+                          fontSize: 11,
+                          fontWeight: 600,
+                        }}
+                      />
+                    )}
                   </BarChart>
                 </ResponsiveContainer>
               </div>
