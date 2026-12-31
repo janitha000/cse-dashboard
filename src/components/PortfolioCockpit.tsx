@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeftRight,
+  BarChart3,
   CandlestickChart,
   Coins,
   ExternalLink,
@@ -32,11 +33,12 @@ import { CashReturnCard } from "./CashReturnCard";
 import { MonthlyBreakdownTable } from "./MonthlyBreakdownTable";
 import { HighlightsPanel } from "./HighlightsPanel";
 import { TransactionsDashboard } from "./TransactionsDashboard";
+import { StockPerformanceDashboard } from "./StockPerformanceDashboard";
 import { SolarDashboard } from "./SolarDashboard";
 import { FinancialsDashboard } from "./FinancialsDashboard";
 
 export type ParentSectionId = "cse" | "financials" | "solar";
-type CseSubTab = "overview" | "transactions";
+type CseSubTab = "overview" | "stocks" | "transactions";
 
 interface ParentSectionConfig {
   id: ParentSectionId;
@@ -319,6 +321,27 @@ export function PortfolioCockpit({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setCseSubTab("stocks")}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[11.5px] font-semibold transition-all ${
+                      cseSubTab === "stocks"
+                        ? "bg-[#EEF2FF] text-[#3B5BDB]"
+                        : "text-[#8A94A6] hover:text-[#1A1D29]"
+                    }`}
+                  >
+                    <BarChart3 className="w-3 h-3" />
+                    Stock Performance
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
+                        cseSubTab === "stocks"
+                          ? "bg-white text-[#3B5BDB]"
+                          : "bg-[#F6F7FB] text-[#5A6478]"
+                      }`}
+                    >
+                      10
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setCseSubTab("transactions")}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[11.5px] font-semibold transition-all ${
                       cseSubTab === "transactions"
@@ -369,6 +392,13 @@ export function PortfolioCockpit({
                 transactions={sheetTransactions}
                 months={sheetMonths}
                 selectedFY={selectedFY}
+                compact={compact}
+                connected={sheetConnected}
+              />
+            ) : cseSubTab === "stocks" ? (
+              <StockPerformanceDashboard
+                rawData={rawData}
+                transactions={sheetTransactions}
                 compact={compact}
                 connected={sheetConnected}
               />
