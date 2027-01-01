@@ -18,7 +18,7 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react";
-import type { DataSourceMode, StocksDBState } from "@/lib/types";
+import type { DataSourceMode, LoansDBState, StocksDBState } from "@/lib/types";
 import type { MonthlySheetFlow, SheetTransaction } from "@/lib/sheets";
 import type { SolarBillingCycle, SolarCalendarMonth } from "@/lib/solar-sheets";
 import type {
@@ -76,6 +76,8 @@ const PARENT_SECTIONS: ParentSectionConfig[] = [
 
 interface PortfolioCockpitProps {
   rawData: StocksDBState;
+  loansData?: LoansDBState;
+  loansConnected?: boolean;
   sheetFlows?: Record<string, MonthlySheetFlow>;
   sheetTransactions?: SheetTransaction[];
   sheetMonths?: string[];
@@ -94,6 +96,8 @@ interface PortfolioCockpitProps {
 
 export function PortfolioCockpit({
   rawData,
+  loansData,
+  loansConnected = false,
   sheetFlows = {},
   sheetTransactions = [],
   sheetMonths = [],
@@ -291,6 +295,8 @@ export function PortfolioCockpit({
           <FinancialsDashboard
             incomeMonths={financialsIncome}
             capitalMonths={financialsCapital}
+            loansData={loansData}
+            loansConnected={loansConnected}
             selectedFY={selectedFY}
             compact={compact}
             connected={financialsConnected}

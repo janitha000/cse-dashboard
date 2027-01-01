@@ -2,6 +2,9 @@ import type {
   FinancialMonthCapital,
   FinancialMonthIncome,
 } from "./financials-sheets";
+import type { LoansDBState } from "./types";
+
+export const DEFAULT_FIXED_MONTHLY_EXPENSE = 500_000;
 
 export type SalaryScope = "household" | "janitha" | "vindya";
 
@@ -90,6 +93,51 @@ export type FinancialsKpis = {
   passiveSharePct: number;
 };
 
+export type PassiveGrowthPeriodRow = {
+  key: string; // e.g. "2023/2024" or "2025"
+  label: string; // short chart label, e.g. "FY 23/24" or "2025"
+  fullLabel: string; // table label, e.g. "FY 2023/2024" or "2025"
+  months: number;
+  isPartial: boolean;
+  totalPassive: number;
+  monthlyAvg: number;
+  annualized: number;
+  yoyGrowthPct: number | null;
+  avgCapital: number | null;
+  capitalMonthCount: number;
+  annualizedYieldPct: number | null;
+  // Top source breakdown for tooltips
+  lkrFd: number;
+  usdFd: number;
+  calUt: number;
+  tBill: number;
+  dividends: number;
+  otherPassive: number;
+};
+
+export type PassiveGrowthSummary = {
+  allTimeTotal: number;
+  allTimeMonths: number;
+  allTimeMonthlyAvg: number;
+  firstMonthLabel: string;
+  lastMonthLabel: string;
+  firstPeriodMonthlyAvg: number;
+  latestPeriodMonthlyAvg: number;
+  runRateGrowthPct: number | null;
+  cagrPct: number | null;
+  cagrYears: number;
+  latestYieldPct: number | null;
+  latestYieldPeriodLabel: string;
+  excludedSalaryTotal: number;
+  excludedOtherTotal: number;
+  trackedNwDelta: number;
+  trackedPassiveDuringNw: number;
+  passiveShareOfNwGrowthPct: number | null;
+  trackedNwWindowLabel: string;
+  fyRows: PassiveGrowthPeriodRow[];
+  cyRows: PassiveGrowthPeriodRow[];
+};
+
 export type FinancialsSummary = {
   kpis: FinancialsKpis;
   incomeSeries: IncomeSeriesPoint[];
@@ -99,6 +147,7 @@ export type FinancialsSummary = {
   categoryAllocationSlices: AllocationSlice[];
   assetContributions: AssetContribution[];
   netWorthStats: NetWorthStats;
+  passiveGrowth: PassiveGrowthSummary;
   latestCapital?: FinancialMonthCapital;
 };
 
@@ -484,6 +533,8 @@ export function buildFinancialsDashboard(
     baseCapitalLabel: baseCapital?.label,
   };
 
+  const passiveGrowth = buildPassiveGrowthSummary(allIncome, allCapital);
+
   return {
     kpis: {
       latestNetWorth,
@@ -514,6 +565,487 @@ export function buildFinancialsDashboard(
     categoryAllocationSlices,
     assetContributions,
     netWorthStats,
+    passiveGrowth,
     latestCapital,
+  };
+}
+
+function buildPeriodRows(
+  passiveMonths: FinancialMonthIncome[],
+  allCapital: FinancialMonthCapital[],
+  mode: "fy" | "cy"
+): PassiveGrowthPeriodRow[] {
+  const incGroups = new Map<string, FinancialMonthIncome[]>();
+  for (const m of passiveMonths) {
+    const key = mode === "fy" ? m.fy : m.yearMonth.slice(0, 4);
+    const list = incGroups.get(key) || [];
+    list.push(m);
+    incGroups.set(key, list);
+  }
+
+  const capGroups = new Map<string, FinancialMonthCapital[]>();
+  for (const c of allCapital) {
+    const key = mode === "fy" ? c.fy : c.yearMonth.slice(0, 4);
+    const list = capGroups.get(key) || [];
+    list.push(c);
+    capGroups.set(key, list);
+  }
+
+  const sortedKeys = Array.from(incGroups.keys()).sort((a, b) =>
+    a.localeCompare(b)
+  );
+
+  const rows: PassiveGrowthPeriodRow[] = [];
+  for (let i = 0; i < sortedKeys.length; i++) {
+    const key = sortedKeys[i];
+    const items = incGroups.get(key) || [];
+    const months = items.length;
+    const totalPassive = items.reduce((s, m) => s + m.totalPassive, 0);
+    const monthlyAvg = months > 0 ? totalPassive / months : 0;
+    const annualized = monthlyAvg * 12;
+
+    const prevAvg = i > 0 ? rows[i - 1].monthlyAvg : 0;
+    const yoyGrowthPct =
+      i > 0 && prevAvg > 0 ? ((monthlyAvg - prevAvg) / prevAvg) * 100 : null;
+
+    const capItems = capGroups.get(key) || [];
+    const avgCapital =
+      capItems.length > 0
+        ? capItems.reduce((s, c) => s + c.totalNetWorth, 0) / capItems.length
+        : null;
+    const annualizedYieldPct =
+      avgCapital && avgCapital > 0 ? (annualized / avgCapital) * 100 : null;
+
+    const lkrFd = items.reduce((s, m) => s + m.lkrFd, 0);
+    const usdFd = items.reduce((s, m) => s + m.usdFd, 0);
+    const calUt = items.reduce((s, m) => s + m.calUt, 0);
+    const tBill = items.reduce((s, m) => s + m.tBill, 0);
+    const dividends = items.reduce((s, m) => s + m.dividends, 0);
+    const otherPassive = items.reduce(
+      (s, m) => s + m.ndbWealth + m.stockMarket + m.savingPlanner,
+      0
+    );
+
+    const shortLabel =
+      mode === "fy" ? `FY ${key.slice(2, 4)}/${key.slice(7, 9)}` : key;
+    const fullLabel = mode === "fy" ? `FY ${key}` : key;
+
+    rows.push({
+      key,
+      label: shortLabel,
+      fullLabel,
+      months,
+      isPartial: months < 12,
+      totalPassive,
+      monthlyAvg,
+      annualized,
+      yoyGrowthPct,
+      avgCapital,
+      capitalMonthCount: capItems.length,
+      annualizedYieldPct,
+      lkrFd,
+      usdFd,
+      calUt,
+      tBill,
+      dividends,
+      otherPassive,
+    });
+  }
+
+  return rows;
+}
+
+export function buildPassiveGrowthSummary(
+  allIncome: FinancialMonthIncome[],
+  allCapital: FinancialMonthCapital[]
+): PassiveGrowthSummary {
+  const passiveMonths = allIncome
+    .filter((m) => m.totalPassive > 0)
+    .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
+
+  const allTimeTotal = passiveMonths.reduce((s, m) => s + m.totalPassive, 0);
+  const allTimeMonths = passiveMonths.length;
+  const allTimeMonthlyAvg =
+    allTimeMonths > 0 ? allTimeTotal / allTimeMonths : 0;
+
+  const excludedSalaryTotal = allIncome.reduce(
+    (s, m) => s + m.salaryTotalLkr,
+    0
+  );
+  const excludedOtherTotal = allIncome.reduce(
+    (s, m) => s + m.severanceOther,
+    0
+  );
+
+  const fyRows = buildPeriodRows(passiveMonths, allCapital, "fy");
+  const cyRows = buildPeriodRows(passiveMonths, allCapital, "cy");
+
+  const firstFy = fyRows[0];
+  const latestFy = fyRows[fyRows.length - 1];
+  const firstPeriodMonthlyAvg = firstFy?.monthlyAvg ?? 0;
+  const latestPeriodMonthlyAvg = latestFy?.monthlyAvg ?? 0;
+
+  const runRateGrowthPct =
+    firstFy && latestFy && firstFy.monthlyAvg > 0 && fyRows.length >= 2
+      ? ((latestFy.monthlyAvg - firstFy.monthlyAvg) / firstFy.monthlyAvg) * 100
+      : null;
+
+  const cagrYears = Math.max(0, fyRows.length - 1);
+  const cagrPct =
+    firstFy && latestFy && firstFy.annualized > 0 && cagrYears >= 1
+      ? (Math.pow(latestFy.annualized / firstFy.annualized, 1 / cagrYears) - 1) *
+        100
+      : null;
+
+  const latestYieldRow = [...fyRows]
+    .reverse()
+    .find((r) => r.annualizedYieldPct !== null);
+
+  // Net worth growth vs passive income over the capital-tracked window
+  const sortedCap = [...allCapital].sort((a, b) =>
+    a.yearMonth.localeCompare(b.yearMonth)
+  );
+  const firstCap = sortedCap[0];
+  const lastCap = sortedCap[sortedCap.length - 1];
+  const trackedNwDelta =
+    firstCap && lastCap && firstCap.yearMonth !== lastCap.yearMonth
+      ? lastCap.totalNetWorth - firstCap.totalNetWorth
+      : 0;
+  const trackedPassiveDuringNw =
+    firstCap && lastCap
+      ? passiveMonths
+          .filter(
+            (m) =>
+              m.yearMonth > firstCap.yearMonth &&
+              m.yearMonth <= lastCap.yearMonth
+          )
+          .reduce((s, m) => s + m.totalPassive, 0)
+      : 0;
+  const passiveShareOfNwGrowthPct =
+    trackedNwDelta > 0 && trackedPassiveDuringNw > 0
+      ? (trackedPassiveDuringNw / trackedNwDelta) * 100
+      : null;
+  const trackedNwWindowLabel =
+    firstCap && lastCap ? `${firstCap.label} – ${lastCap.label}` : "";
+
+  return {
+    allTimeTotal,
+    allTimeMonths,
+    allTimeMonthlyAvg,
+    firstMonthLabel: passiveMonths[0]?.label || "",
+    lastMonthLabel: passiveMonths[passiveMonths.length - 1]?.label || "",
+    firstPeriodMonthlyAvg,
+    latestPeriodMonthlyAvg,
+    runRateGrowthPct,
+    cagrPct,
+    cagrYears,
+    latestYieldPct: latestYieldRow?.annualizedYieldPct ?? null,
+    latestYieldPeriodLabel: latestYieldRow?.label || "",
+    excludedSalaryTotal,
+    excludedOtherTotal,
+    trackedNwDelta,
+    trackedPassiveDuringNw,
+    passiveShareOfNwGrowthPct,
+    trackedNwWindowLabel,
+    fyRows,
+    cyRows,
+  };
+}
+
+export type MonthlyFireLoanItem = {
+  loanName: string;
+  amount: number;
+  kind: "emi" | "settlement";
+};
+
+export type MonthlyFireOdItem = {
+  loanName: string;
+  date: string;
+  amount: number;
+  note?: string;
+};
+
+export type MonthlyFirePoint = {
+  yearMonth: string; // "YYYY-MM"
+  fy: string;
+  label: string;
+  passiveIncome: number;
+  fixedExpense: number;
+  vehicleLoan: number;
+  odSettlements: number;
+  totalObligations: number;
+  netSurplus: number; // passiveIncome - totalObligations
+  fireCoveragePct: number; // (passiveIncome / totalObligations) * 100
+  fixedCoveragePct: number; // (passiveIncome / fixedExpense) * 100
+  vehicleLoanItems: MonthlyFireLoanItem[];
+  odSettlementItems: MonthlyFireOdItem[];
+};
+
+export type MonthlyFireSummary = {
+  months: MonthlyFirePoint[];
+  fixedMonthlyExpense: number;
+  totalMonths: number;
+  totalPassive: number;
+  avgMonthlyPassive: number;
+  totalFixed: number;
+  totalVehicleLoan: number;
+  totalOdSettlements: number;
+  totalObligations: number;
+  avgMonthlyObligations: number;
+  totalNetSurplus: number;
+  avgMonthlySurplus: number;
+  overallCoveragePct: number;
+  overallFixedCoveragePct: number;
+  fireAchievedMonths: number;
+  fixedCoveredMonths: number;
+  bestCoverageMonth?: { label: string; pct: number; surplus: number };
+  worstSurplusMonth?: { label: string; surplus: number; obligations: number };
+  obligationSlices: AllocationSlice[];
+  activeVehicleLoansCount: number;
+  odFacilitiesCount: number;
+};
+
+function parseDateToYearMonth(
+  raw: string | undefined | null
+): { year: number; month: number } | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const iso = trimmed.match(/^(\d{4})-(\d{2})/);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    if (year > 1900 && month >= 1 && month <= 12) {
+      return { year, month };
+    }
+  }
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return null;
+  return { year: d.getFullYear(), month: d.getMonth() + 1 };
+}
+
+function compareYM(
+  a: { year: number; month: number },
+  b: { year: number; month: number }
+): number {
+  if (a.year !== b.year) return a.year - b.year;
+  return a.month - b.month;
+}
+
+export function buildMonthlyFireSummary(
+  allIncome: FinancialMonthIncome[],
+  loansData: LoansDBState | undefined,
+  selectedFY: string,
+  fixedMonthlyExpense = DEFAULT_FIXED_MONTHLY_EXPENSE
+): MonthlyFireSummary {
+  const scopedIncome = allIncome
+    .filter((m) => selectedFY === "ALL" || m.fy === selectedFY)
+    .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
+
+  const vehicleLoans = loansData?.vehicleLoans ?? [];
+  const overdraftLoans = loansData?.overdraftLoans ?? [];
+
+  const months: MonthlyFirePoint[] = scopedIncome.map((m) => {
+    const [yStr, mStr] = m.yearMonth.split("-");
+    const targetYM = { year: Number(yStr), month: Number(mStr) };
+    const targetStart = new Date(targetYM.year, targetYM.month - 1, 1);
+
+    let vehicleLoanTotal = 0;
+    const vehicleLoanItems: MonthlyFireLoanItem[] = [];
+
+    for (const loan of vehicleLoans) {
+      if (loan.settled?.settleDate) {
+        const settleYM = parseDateToYearMonth(loan.settled.settleDate);
+        if (settleYM) {
+          const cmp = compareYM(settleYM, targetYM);
+          if (cmp < 0) continue; // Already settled in an earlier month
+          if (cmp === 0) {
+            const amt = Number(loan.settled.settleAmount) || 0;
+            if (amt > 0) {
+              vehicleLoanTotal += amt;
+              vehicleLoanItems.push({
+                loanName: loan.name || "Vehicle Loan",
+                amount: amt,
+                kind: "settlement",
+              });
+            }
+            continue;
+          }
+        }
+      }
+
+      const loanStart = new Date(loan.dateOfLoan);
+      if (Number.isNaN(loanStart.getTime())) continue;
+      // Exact month-diff formula matching Vault's ExpenseProvider
+      const diffMonths = Math.floor(
+        (targetStart.getTime() - loanStart.getTime()) / 2629800000
+      );
+      if (diffMonths >= 0 && diffMonths < loan.duration) {
+        const emi = Number(loan.monthlyPayment) || 0;
+        if (emi > 0) {
+          vehicleLoanTotal += emi;
+          vehicleLoanItems.push({
+            loanName: loan.name || "Vehicle Loan",
+            amount: emi,
+            kind: "emi",
+          });
+        }
+      }
+    }
+
+    let odSettlementTotal = 0;
+    const odSettlementItems: MonthlyFireOdItem[] = [];
+
+    for (const od of overdraftLoans) {
+      for (const s of od.settlements || []) {
+        const sYM = parseDateToYearMonth(s.date);
+        if (sYM && compareYM(sYM, targetYM) === 0) {
+          const amt = Number(s.amount) || 0;
+          if (amt > 0) {
+            odSettlementTotal += amt;
+            odSettlementItems.push({
+              loanName: od.name || "Overdraft",
+              date: s.date,
+              amount: amt,
+              note: s.note || s.description,
+            });
+          }
+        }
+      }
+    }
+
+    const fixedExpense = Math.max(0, fixedMonthlyExpense);
+    const totalObligations = fixedExpense + vehicleLoanTotal + odSettlementTotal;
+    const passiveIncome = m.totalPassive;
+    const netSurplus = passiveIncome - totalObligations;
+    const fireCoveragePct =
+      totalObligations > 0 ? (passiveIncome / totalObligations) * 100 : 0;
+    const fixedCoveragePct =
+      fixedExpense > 0 ? (passiveIncome / fixedExpense) * 100 : 0;
+
+    return {
+      yearMonth: m.yearMonth,
+      fy: m.fy,
+      label: m.label,
+      passiveIncome,
+      fixedExpense,
+      vehicleLoan: vehicleLoanTotal,
+      odSettlements: odSettlementTotal,
+      totalObligations,
+      netSurplus,
+      fireCoveragePct,
+      fixedCoveragePct,
+      vehicleLoanItems,
+      odSettlementItems,
+    };
+  });
+
+  const totalMonths = months.length;
+  const totalPassive = months.reduce((s, m) => s + m.passiveIncome, 0);
+  const totalFixed = months.reduce((s, m) => s + m.fixedExpense, 0);
+  const totalVehicleLoan = months.reduce((s, m) => s + m.vehicleLoan, 0);
+  const totalOdSettlements = months.reduce((s, m) => s + m.odSettlements, 0);
+  const totalObligations = totalFixed + totalVehicleLoan + totalOdSettlements;
+  const totalNetSurplus = totalPassive - totalObligations;
+
+  const avgMonthlyPassive = totalMonths > 0 ? totalPassive / totalMonths : 0;
+  const avgMonthlyObligations =
+    totalMonths > 0 ? totalObligations / totalMonths : 0;
+  const avgMonthlySurplus = totalMonths > 0 ? totalNetSurplus / totalMonths : 0;
+
+  const overallCoveragePct =
+    totalObligations > 0 ? (totalPassive / totalObligations) * 100 : 0;
+  const overallFixedCoveragePct =
+    totalFixed > 0 ? (totalPassive / totalFixed) * 100 : 0;
+
+  const fireAchievedMonths = months.filter(
+    (m) => m.totalObligations > 0 && m.passiveIncome >= m.totalObligations
+  ).length;
+  const fixedCoveredMonths = months.filter(
+    (m) => m.fixedExpense > 0 && m.passiveIncome >= m.fixedExpense
+  ).length;
+
+  const bestCovRow =
+    months.length > 0
+      ? months.reduce((best, cur) =>
+          cur.fireCoveragePct > best.fireCoveragePct ? cur : best
+        )
+      : undefined;
+
+  const worstSurplusRow =
+    months.length > 0
+      ? months.reduce((worst, cur) =>
+          cur.netSurplus < worst.netSurplus ? cur : worst
+        )
+      : undefined;
+
+  const rawSlices: Array<{
+    key: string;
+    name: string;
+    value: number;
+    color: string;
+  }> = [
+    {
+      key: "fixed",
+      name: "Fixed Living Expense",
+      value: totalFixed,
+      color: "#64748B",
+    },
+    {
+      key: "vehicleLoan",
+      name: "Vehicle Loan",
+      value: totalVehicleLoan,
+      color: "#F59F00",
+    },
+    {
+      key: "odSettlements",
+      name: "OD Settlements",
+      value: totalOdSettlements,
+      color: "#7950F2",
+    },
+  ];
+
+  const obligationSlices: AllocationSlice[] = rawSlices
+    .filter((s) => s.value > 0)
+    .map((s) => ({
+      ...s,
+      pct: totalObligations > 0 ? (s.value / totalObligations) * 100 : 0,
+    }));
+
+  const activeVehicleLoansCount = vehicleLoans.filter((l) => !l.settled).length;
+
+  return {
+    months,
+    fixedMonthlyExpense,
+    totalMonths,
+    totalPassive,
+    avgMonthlyPassive,
+    totalFixed,
+    totalVehicleLoan,
+    totalOdSettlements,
+    totalObligations,
+    avgMonthlyObligations,
+    totalNetSurplus,
+    avgMonthlySurplus,
+    overallCoveragePct,
+    overallFixedCoveragePct,
+    fireAchievedMonths,
+    fixedCoveredMonths,
+    bestCoverageMonth: bestCovRow
+      ? {
+          label: bestCovRow.label,
+          pct: bestCovRow.fireCoveragePct,
+          surplus: bestCovRow.netSurplus,
+        }
+      : undefined,
+    worstSurplusMonth: worstSurplusRow
+      ? {
+          label: worstSurplusRow.label,
+          surplus: worstSurplusRow.netSurplus,
+          obligations: worstSurplusRow.totalObligations,
+        }
+      : undefined,
+    obligationSlices,
+    activeVehicleLoansCount,
+    odFacilitiesCount: overdraftLoans.length,
   };
 }

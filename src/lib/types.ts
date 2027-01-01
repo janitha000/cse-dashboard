@@ -107,3 +107,43 @@ export type StocksDBState = {
 };
 
 export type DataSourceMode = "live" | "demo";
+
+export type VehicleLoanSettlement = {
+  settleDate: string;
+  settleAmount: number;
+};
+
+export type VehicleLoan = {
+  id: string;
+  name: string;
+  amount: number;
+  interestRate: number;
+  duration: number; // months
+  monthlyPayment: number;
+  dateOfLoan: string; // "YYYY-MM-DD" or ISO date string
+  settled?: VehicleLoanSettlement | null;
+};
+
+export type OverdraftTransaction = {
+  id: string;
+  date: string; // "YYYY-MM-DD" or ISO date string
+  amount: number;
+  note?: string;
+  description?: string;
+};
+
+export type OverdraftLoan = {
+  id: string;
+  name: string;
+  overdraftLimit: number;
+  startDate: string;
+  drawdowns: OverdraftTransaction[];
+  settlements: OverdraftTransaction[];
+  interestAccruals?: OverdraftTransaction[];
+};
+
+export type LoansDBState = {
+  vehicleLoans: VehicleLoan[];
+  overdraftLoans: OverdraftLoan[];
+  creditCardLoans: VehicleLoan[];
+};

@@ -25,10 +25,14 @@ import {
   Briefcase,
   Coins,
   ExternalLink,
+  Flame,
   Gift,
   Landmark,
   LayoutDashboard,
   PieChart as PieChartIcon,
+  Receipt,
+  Scale,
+  Target,
   TrendingUp,
   Wallet,
 } from "lucide-react";
@@ -39,8 +43,11 @@ import {
 } from "@/lib/financials-sheets";
 import {
   buildFinancialsDashboard,
+  buildMonthlyFireSummary,
+  DEFAULT_FIXED_MONTHLY_EXPENSE,
   type SalaryScope,
 } from "@/lib/financials-analytics";
+import type { LoansDBState } from "@/lib/types";
 import {
   formatAxisLKR,
   formatLKR,
@@ -49,9 +56,19 @@ import {
 } from "@/lib/format";
 import { KpiCard } from "./KpiCard";
 
-type SubView = "overview" | "income" | "networth";
+type SubView = "overview" | "income" | "networth" | "fire";
 type SalaryCurrency = "LKR" | "USD";
 type SortDir = "asc" | "desc";
+
+type FireSortKey =
+  | "yearMonth"
+  | "passiveIncome"
+  | "fixedExpense"
+  | "vehicleLoan"
+  | "odSettlements"
+  | "totalObligations"
+  | "netSurplus"
+  | "fireCoveragePct";
 
 type IncomeSortKey =
   | "yearMonth"
@@ -79,6 +96,8 @@ type CapitalSortKey =
 interface FinancialsDashboardProps {
   incomeMonths: FinancialMonthIncome[];
   capitalMonths: FinancialMonthCapital[];
+  loansData?: LoansDBState;
+  loansConnected?: boolean;
   selectedFY: string;
   compact: boolean;
   connected: boolean;
@@ -96,6 +115,8 @@ function formatUSD(value: number, compact = false): string {
 export function FinancialsDashboard({
   incomeMonths,
   capitalMonths,
+  loansData,
+  loansConnected = false,
   selectedFY,
   compact,
   connected,
@@ -106,6 +127,7 @@ export function FinancialsDashboard({
   const [nwEvolutionMode, setNwEvolutionMode] = useState<"lkr" | "pct">("lkr");
   const [nwAllocView, setNwAllocView] = useState<"institution" | "category">("institution");
   const [passiveBaselineInput, setPassiveBaselineInput] = useState<string>("400,000");
+  const [fireFixedExpenseInput, setFireFixedExpenseInput] = useState<string>("500,000");
 
   useEffect(() => {
     try {
@@ -113,10 +135,41 @@ export function FinancialsDashboard({
       if (saved !== null) {
         setPassiveBaselineInput(saved);
       }
+      const savedFixed = window.localStorage.getItem("financials.fireFixedExpense");
+      if (savedFixed !== null) {
+        setFireFixedExpenseInput(savedFixed);
+      }
     } catch {
       // Ignore storage access issues
     }
   }, []);
+
+  const handleFireFixedExpenseChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.,]/g, "");
+    setFireFixedExpenseInput(cleaned);
+    try {
+      window.localStorage.setItem("financials.fireFixedExpense", cleaned);
+    } catch {
+      // Ignore storage access issues
+    }
+  };
+
+  const fireFixedExpense = useMemo(() => {
+    const numeric = Number(fireFixedExpenseInput.replace(/,/g, "").trim());
+    return Number.isFinite(numeric) && numeric >= 0
+      ? numeric
+      : DEFAULT_FIXED_MONTHLY_EXPENSE;
+  }, [fireFixedExpenseInput]);
+
+  const handleFireFixedExpenseBlur = () => {
+    const formatted = Math.round(fireFixedExpense).toLocaleString("en-US");
+    setFireFixedExpenseInput(formatted);
+    try {
+      window.localStorage.setItem("financials.fireFixedExpense", formatted);
+    } catch {
+      // Ignore storage access issues
+    }
+  };
 
   const handlePassiveBaselineChange = (raw: string) => {
     const cleaned = raw.replace(/[^0-9.,]/g, "");
@@ -151,6 +204,9 @@ export function FinancialsDashboard({
   const [capSortKey, setCapSortKey] = useState<CapitalSortKey>("yearMonth");
   const [capSortDir, setCapSortDir] = useState<SortDir>("desc");
 
+  const [fireSortKey, setFireSortKey] = useState<FireSortKey>("yearMonth");
+  const [fireSortDir, setFireSortDir] = useState<SortDir>("desc");
+
   const data = useMemo(
     () =>
       buildFinancialsDashboard(
@@ -160,6 +216,17 @@ export function FinancialsDashboard({
         salaryScope
       ),
     [incomeMonths, capitalMonths, selectedFY, salaryScope]
+  );
+
+  const fireSummary = useMemo(
+    () =>
+      buildMonthlyFireSummary(
+        incomeMonths,
+        loansData,
+        selectedFY,
+        fireFixedExpense
+      ),
+    [incomeMonths, loansData, selectedFY, fireFixedExpense]
   );
 
   const {
@@ -238,6 +305,29 @@ export function FinancialsDashboard({
     }
   };
 
+  const sortedFire = useMemo(() => {
+    const arr = [...fireSummary.months];
+    arr.sort((a, b) => {
+      if (fireSortKey === "yearMonth") {
+        return fireSortDir === "asc"
+          ? a.yearMonth.localeCompare(b.yearMonth)
+          : b.yearMonth.localeCompare(a.yearMonth);
+      }
+      return fireSortDir === "asc"
+        ? a[fireSortKey] - b[fireSortKey]
+        : b[fireSortKey] - a[fireSortKey];
+    });
+    return arr;
+  }, [fireSummary.months, fireSortKey, fireSortDir]);
+
+  const toggleFireSort = (key: FireSortKey) => {
+    if (fireSortKey === key) setFireSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    else {
+      setFireSortKey(key);
+      setFireSortDir("desc");
+    }
+  };
+
   if (!connected && incomeMonths.length === 0 && capitalMonths.length === 0) {
     return (
       <div className="beta-card px-6 py-14 text-center">
@@ -295,6 +385,7 @@ export function FinancialsDashboard({
                 { id: "overview", label: "Overview", icon: LayoutDashboard },
                 { id: "income", label: "Income & Salary", icon: Coins },
                 { id: "networth", label: "Net Worth", icon: PieChartIcon },
+                { id: "fire", label: "Monthly FIRE", icon: Flame },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -2110,6 +2201,789 @@ export function FinancialsDashboard({
                 </table>
               </div>
             </section>
+          )}
+        </>
+      )}
+
+      {/* ==================== MONTHLY FIRE SUB-VIEW ==================== */}
+      {subView === "fire" && (
+        <>
+          {/* FIRE Controls & Vault Loans Source Bar */}
+          <div className="beta-card px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center justify-center w-7 h-7 rounded-[8px] bg-[#FFF4E6] text-[#D9480F]">
+                  <Flame className="w-4 h-4" />
+                </span>
+                <div>
+                  <div className="text-[13px] font-bold text-[#1A1D29] leading-tight">
+                    Monthly FIRE Tracker
+                  </div>
+                  <div className="text-[11px] text-[#8A94A6]">
+                    Passive Income vs Fixed Expense + Vehicle Loan + OD Settlements
+                  </div>
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 bg-[#F6F7FB] px-2.5 py-1 rounded-[7px] border border-[#ECEEF5] focus-within:border-[#3B5BDB] focus-within:bg-white transition-colors">
+                <span className="text-[11px] font-semibold text-[#5A6478] shrink-0">
+                  Fixed Expense
+                </span>
+                <span className="text-[10.5px] font-medium text-[#8A94A6] shrink-0">
+                  LKR
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={fireFixedExpenseInput}
+                  onChange={(e) => handleFireFixedExpenseChange(e.target.value)}
+                  onBlur={handleFireFixedExpenseBlur}
+                  placeholder="500,000"
+                  aria-label="Fixed monthly expense in LKR"
+                  className="w-[78px] bg-transparent text-[11.5px] font-semibold text-[#1A1D29] tabular-nums text-right focus:outline-none placeholder:text-[#8A94A6]/70"
+                />
+                {fireFixedExpense !== DEFAULT_FIXED_MONTHLY_EXPENSE && (
+                  <button
+                    type="button"
+                    onClick={() => handleFireFixedExpenseChange("500,000")}
+                    title="Reset to Rs. 500,000"
+                    className="text-[10px] font-semibold text-[#3B5BDB] hover:underline pl-1"
+                  >
+                    Reset
+                  </button>
+                )}
+              </label>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                  loansConnected
+                    ? "bg-[#E6FCF5] text-[#0CA678]"
+                    : "bg-[#FFF8E6] text-[#D97706]"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    loansConnected ? "bg-[#0CA678]" : "bg-[#D97706]"
+                  }`}
+                />
+                {loansConnected
+                  ? `Vault Loans · ${fireSummary.activeVehicleLoansCount} active loan${fireSummary.activeVehicleLoansCount === 1 ? "" : "s"}, ${fireSummary.odFacilitiesCount} OD`
+                  : "Vault Loans · KV not connected"}
+              </span>
+
+              <a
+                href="https://financial-dashboard-tau-opal.vercel.app/loans"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[7px] bg-[#EEF2FF] text-[#3B5BDB] text-[11.5px] font-semibold hover:bg-[#E0E7FF] transition-colors"
+                title="Manage Vehicle Loans & OD Settlements in Vault"
+              >
+                Manage Loans
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+
+          {!loansConnected && (
+            <div className="rounded-[10px] border border-[#FDE68A] bg-[#FFFBEB] px-4 py-2.5 text-[12px] text-[#92400E] flex items-center justify-between gap-2 flex-wrap">
+              <span>
+                Upstash KV credentials are not configured in this environment, so Vehicle Loan and OD Settlement amounts are currently Rs. 0. Connect KV to pull live data from Vault Loans.
+              </span>
+              <span className="font-mono text-[11px] text-[#B45309] shrink-0">
+                KV_REST_API_URL + KV_REST_API_READ_ONLY_TOKEN
+              </span>
+            </div>
+          )}
+
+          {fireSummary.months.length === 0 ? (
+            <section className="beta-card p-10 text-center text-[12.5px] text-[#8A94A6]">
+              No monthly passive income entries found in this period.
+            </section>
+          ) : (
+            <>
+              {/* Row 1: 4 Monthly FIRE KPI Cards */}
+              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <KpiCard
+                  label="FIRE Coverage Ratio"
+                  value={`${fireSummary.overallCoveragePct.toFixed(1)}%`}
+                  deltaText={`${fireSummary.fireAchievedMonths}/${fireSummary.totalMonths} mos covered`}
+                  deltaPositive={fireSummary.overallCoveragePct >= 100}
+                  showDeltaArrow={false}
+                  subtitle={`vs Fixed ${formatLKR(fireSummary.fixedMonthlyExpense, true)} only: ${fireSummary.overallFixedCoveragePct.toFixed(1)}% (${fireSummary.fixedCoveredMonths}/${fireSummary.totalMonths} mos)`}
+                  tone={fireSummary.overallCoveragePct >= 100 ? "mint" : "cobalt"}
+                  icon={<Target className="w-5 h-5" />}
+                />
+
+                <KpiCard
+                  label="Avg Monthly Passive"
+                  value={formatLKR(fireSummary.avgMonthlyPassive, compact)}
+                  deltaText={`Total ${formatLKR(fireSummary.totalPassive, compact)}`}
+                  deltaPositive={true}
+                  showDeltaArrow={false}
+                  subtitle={
+                    fireSummary.bestCoverageMonth
+                      ? `Best coverage ${fireSummary.bestCoverageMonth.pct.toFixed(1)}% (${fireSummary.bestCoverageMonth.label})`
+                      : `${fireSummary.totalMonths} months in scope`
+                  }
+                  tone="mint"
+                  icon={<Coins className="w-5 h-5" />}
+                />
+
+                <KpiCard
+                  label="Avg Monthly Obligations"
+                  value={formatLKR(fireSummary.avgMonthlyObligations, compact)}
+                  deltaText={`Total ${formatLKR(fireSummary.totalObligations, compact)}`}
+                  deltaPositive={false}
+                  showDeltaArrow={false}
+                  subtitle={`Fixed ${formatLKR(fireSummary.totalFixed, compact)} · Loan ${formatLKR(fireSummary.totalVehicleLoan, compact)} · OD ${formatLKR(fireSummary.totalOdSettlements, compact)}`}
+                  tone="amber"
+                  icon={<Receipt className="w-5 h-5" />}
+                />
+
+                <KpiCard
+                  label="Period FIRE Surplus / Gap"
+                  value={formatSignedLKR(fireSummary.totalNetSurplus, compact)}
+                  deltaText={`Avg ${formatSignedLKR(fireSummary.avgMonthlySurplus, compact)}/mo`}
+                  deltaPositive={fireSummary.totalNetSurplus >= 0}
+                  subtitle={
+                    fireSummary.worstSurplusMonth
+                      ? `Heaviest month: ${fireSummary.worstSurplusMonth.label} (${formatSignedLKR(fireSummary.worstSurplusMonth.surplus, compact)})`
+                      : "Passive minus total obligations"
+                  }
+                  tone={fireSummary.totalNetSurplus >= 0 ? "mint" : "coral"}
+                  icon={<Scale className="w-5 h-5" />}
+                />
+              </section>
+
+              {/* Row 2: Passive vs Stacked Obligations (8 cols) + Obligation Mix Donut (4 cols) */}
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-8 beta-card p-5">
+                  <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
+                    <div>
+                      <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                        Passive Income vs Monthly Obligations
+                      </h2>
+                      <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                        Monthly passive income compared side-by-side against Fixed Expense, Vehicle Loan &amp; OD Settlements
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="h-[290px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={fireSummary.months}
+                        margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                        barGap={4}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          vertical={false}
+                          stroke="#ECEEF5"
+                        />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={{ stroke: "#ECEEF5" }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tickFormatter={formatAxisLKR}
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={false}
+                          tickLine={false}
+                          width={52}
+                        />
+                        <Tooltip
+                          content={({ active, payload }) => {
+                            if (!active || !payload?.length) return null;
+                            const p = payload[0].payload as (typeof fireSummary.months)[number];
+                            return (
+                              <div className="beta-tooltip px-3.5 py-2.5 text-[12px] space-y-1.5 min-w-[235px]">
+                                <div className="flex items-center justify-between gap-3 border-b border-[#F0F2F7] pb-1">
+                                  <span className="font-bold text-[#1A1D29]">
+                                    {p.label}
+                                  </span>
+                                  <span
+                                    className={`text-[11px] font-bold tabular-nums px-1.5 py-0.5 rounded ${
+                                      p.fireCoveragePct >= 100
+                                        ? "bg-[#E6FCF5] text-[#0CA678]"
+                                        : "bg-[#FFF5F5] text-[#E03131]"
+                                    }`}
+                                  >
+                                    {p.fireCoveragePct.toFixed(1)}% FIRE
+                                  </span>
+                                </div>
+
+                                <div className="flex justify-between gap-4">
+                                  <span className="text-[#5A6478]">Passive Income</span>
+                                  <span className="font-bold text-[#0CA678] tabular-nums">
+                                    {formatLKR(p.passiveIncome, false)}
+                                  </span>
+                                </div>
+
+                                <div className="pt-1 border-t border-[#F0F2F7] space-y-0.5 text-[11.5px]">
+                                  <div className="flex justify-between gap-4">
+                                    <span className="text-[#5A6478]">Fixed Expense</span>
+                                    <span className="tabular-nums text-[#1A1D29]">
+                                      {formatLKR(p.fixedExpense, false)}
+                                    </span>
+                                  </div>
+                                  <div className="flex justify-between gap-4">
+                                    <span className="text-[#5A6478]">Vehicle Loan</span>
+                                    <span className="tabular-nums font-medium text-[#D97706]">
+                                      {p.vehicleLoan > 0
+                                        ? formatLKR(p.vehicleLoan, false)
+                                        : "—"}
+                                    </span>
+                                  </div>
+                                  {p.vehicleLoanItems.length > 0 && (
+                                    <div className="pl-2 space-y-0.5 text-[10.5px] text-[#8A94A6]">
+                                      {p.vehicleLoanItems.map((item, i) => (
+                                        <div key={i} className="flex justify-between gap-2">
+                                          <span className="truncate">
+                                            {item.loanName}
+                                            {item.kind === "settlement" ? " (Settled)" : ""}
+                                          </span>
+                                          <span className="tabular-nums shrink-0">
+                                            {formatLKR(item.amount, true)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                  <div className="flex justify-between gap-4">
+                                    <span className="text-[#5A6478]">OD Settlements</span>
+                                    <span className="tabular-nums font-medium text-[#7950F2]">
+                                      {p.odSettlements > 0
+                                        ? formatLKR(p.odSettlements, false)
+                                        : "—"}
+                                    </span>
+                                  </div>
+                                  {p.odSettlementItems.length > 0 && (
+                                    <div className="pl-2 space-y-0.5 text-[10.5px] text-[#8A94A6]">
+                                      {p.odSettlementItems.map((item, i) => (
+                                        <div key={i} className="flex justify-between gap-2">
+                                          <span className="truncate">
+                                            {item.loanName} ({item.date})
+                                          </span>
+                                          <span className="tabular-nums shrink-0">
+                                            {formatLKR(item.amount, true)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="pt-1 border-t border-[#F0F2F7] space-y-0.5">
+                                  <div className="flex justify-between gap-4 font-semibold">
+                                    <span className="text-[#1A1D29]">Total Obligations</span>
+                                    <span className="tabular-nums text-[#1A1D29]">
+                                      {formatLKR(p.totalObligations, false)}
+                                    </span>
+                                  </div>
+                                  <div className="flex justify-between gap-4 font-bold">
+                                    <span className="text-[#5A6478]">
+                                      {p.netSurplus >= 0 ? "Surplus" : "Shortfall"}
+                                    </span>
+                                    <span
+                                      className={`tabular-nums ${
+                                        p.netSurplus >= 0
+                                          ? "text-[#0CA678]"
+                                          : "text-[#E03131]"
+                                      }`}
+                                    >
+                                      {formatSignedLKR(p.netSurplus, false)}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          }}
+                        />
+                        <Bar
+                          dataKey="passiveIncome"
+                          stackId="passive"
+                          name="Passive Income"
+                          fill="#20C997"
+                          radius={[4, 4, 0, 0]}
+                          maxBarSize={20}
+                        />
+                        <Bar
+                          dataKey="fixedExpense"
+                          stackId="obligation"
+                          name="Fixed Expense"
+                          fill="#64748B"
+                          maxBarSize={20}
+                        />
+                        <Bar
+                          dataKey="vehicleLoan"
+                          stackId="obligation"
+                          name="Vehicle Loan"
+                          fill="#F59F00"
+                          maxBarSize={20}
+                        />
+                        <Bar
+                          dataKey="odSettlements"
+                          stackId="obligation"
+                          name="OD Settlements"
+                          fill="#7950F2"
+                          radius={[4, 4, 0, 0]}
+                          maxBarSize={20}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="mt-3 pt-3 border-t border-[#F0F2F7] flex items-center gap-4 flex-wrap text-[11.5px] text-[#5A6478]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#20C997]" />
+                      Passive Income
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#64748B]" />
+                      Fixed Expense ({formatLKR(fireSummary.fixedMonthlyExpense, true)}/mo)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#F59F00]" />
+                      Vehicle Loan
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#7950F2]" />
+                      OD Settlements
+                    </span>
+                  </div>
+                </div>
+
+                {/* Obligation Mix Donut */}
+                <div className="lg:col-span-4 beta-card p-5 flex flex-col justify-between">
+                  <div>
+                    <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                      Obligation Breakdown
+                    </h2>
+                    <p className="text-[11.5px] text-[#8A94A6]">
+                      Period total across {fireSummary.totalMonths} months
+                    </p>
+
+                    <div className="h-[175px] relative mt-2">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={fireSummary.obligationSlices}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={52}
+                            outerRadius={75}
+                            paddingAngle={2}
+                            strokeWidth={0}
+                          >
+                            {fireSummary.obligationSlices.map((s) => (
+                              <Cell key={s.key} fill={s.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(val) => formatLKR(Number(val), false)}
+                            contentStyle={{
+                              borderRadius: "10px",
+                              border: "1px solid #ECEEF5",
+                              boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                              fontSize: "12px",
+                            }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                        <span className="text-[10px] font-medium text-[#8A94A6]">
+                          Obligations
+                        </span>
+                        <span className="text-[15px] font-bold text-[#1A1D29] tabular-nums">
+                          {formatLKR(fireSummary.totalObligations, true)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 pt-2.5 border-t border-[#F0F2F7] space-y-2">
+                    {fireSummary.obligationSlices.map((s) => (
+                      <div
+                        key={s.key}
+                        className="flex items-center justify-between gap-2 text-[11.5px]"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-[#5A6478] truncate">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: s.color }}
+                          />
+                          <span className="truncate">{s.name}</span>
+                        </span>
+                        <span className="font-semibold text-[#1A1D29] tabular-nums shrink-0">
+                          {formatLKR(s.value, compact)}{" "}
+                          <span className="text-[#8A94A6] font-normal">
+                            ({s.pct.toFixed(1)}%)
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+
+                    <div className="pt-2 border-t border-[#F0F2F7] flex items-center justify-between text-[11.5px]">
+                      <span className="font-semibold text-[#5A6478]">
+                        Passive Earned
+                      </span>
+                      <span className="font-bold text-[#0CA678] tabular-nums">
+                        {formatLKR(fireSummary.totalPassive, compact)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Row 3: Monthly Surplus/Shortfall (7 cols) + FIRE Coverage % Trend (5 cols) */}
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-7 beta-card p-5">
+                  <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
+                    <div>
+                      <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                        Monthly FIRE Surplus / Shortfall
+                      </h2>
+                      <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                        Passive Income minus (Fixed Expense + Vehicle Loan + OD Settlements)
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                        fireSummary.avgMonthlySurplus >= 0
+                          ? "bg-[#E6FCF5] text-[#0CA678]"
+                          : "bg-[#FFF5F5] text-[#E03131]"
+                      }`}
+                    >
+                      Avg {formatSignedLKR(fireSummary.avgMonthlySurplus, true)}/mo
+                    </span>
+                  </div>
+
+                  <div className="h-[250px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={fireSummary.months}
+                        margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          vertical={false}
+                          stroke="#ECEEF5"
+                        />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={{ stroke: "#ECEEF5" }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tickFormatter={formatAxisLKR}
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={false}
+                          tickLine={false}
+                          width={52}
+                        />
+                        <ReferenceLine y={0} stroke="#CBD5E1" strokeWidth={1.2} />
+                        <Tooltip
+                          formatter={(val) => [
+                            formatSignedLKR(Number(val), false),
+                            "Net Surplus / Gap",
+                          ]}
+                          contentStyle={{
+                            borderRadius: "10px",
+                            border: "1px solid #ECEEF5",
+                            boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                            fontSize: "12px",
+                          }}
+                        />
+                        <Bar
+                          dataKey="netSurplus"
+                          name="Net Surplus / Gap"
+                          radius={[4, 4, 4, 4]}
+                          maxBarSize={26}
+                        >
+                          {fireSummary.months.map((m) => (
+                            <Cell
+                              key={m.yearMonth}
+                              fill={m.netSurplus >= 0 ? "#20C997" : "#FA5252"}
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="mt-3 pt-3 border-t border-[#F0F2F7] flex items-center gap-4 text-[11.5px] text-[#5A6478]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#20C997]" />
+                      FIRE Surplus
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#FA5252]" />
+                      Shortfall (Covered by Salary / Savings)
+                    </span>
+                  </div>
+                </div>
+
+                {/* FIRE Coverage % Trend */}
+                <div className="lg:col-span-5 beta-card p-5">
+                  <div className="flex items-start justify-between gap-2 mb-4 flex-wrap">
+                    <div>
+                      <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                        Monthly FIRE Coverage %
+                      </h2>
+                      <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
+                        Passive income as % of total obligations (100% = full FIRE)
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="h-[250px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart
+                        data={fireSummary.months}
+                        margin={{ top: 12, right: 12, left: 0, bottom: 4 }}
+                      >
+                        <defs>
+                          <linearGradient id="fireCovGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#3B5BDB" stopOpacity={0.22} />
+                            <stop offset="95%" stopColor="#3B5BDB" stopOpacity={0.02} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          vertical={false}
+                          stroke="#ECEEF5"
+                        />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={{ stroke: "#ECEEF5" }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tickFormatter={(v) => `${Math.round(Number(v))}%`}
+                          tick={{ fontSize: 11, fill: "#8A94A6" }}
+                          axisLine={false}
+                          tickLine={false}
+                          width={42}
+                          domain={[
+                            0,
+                            (dataMax: number) => Math.max(110, Math.ceil(dataMax * 1.1)),
+                          ]}
+                        />
+                        <ReferenceLine
+                          y={100}
+                          stroke="#0CA678"
+                          strokeWidth={1.5}
+                          strokeDasharray="6 4"
+                          label={{
+                            value: "100% FIRE",
+                            position: "insideTopRight",
+                            fill: "#0CA678",
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                          }}
+                        />
+                        <Tooltip
+                          formatter={(val, name) => [
+                            `${Number(val).toFixed(1)}%`,
+                            String(name),
+                          ]}
+                          contentStyle={{
+                            borderRadius: "10px",
+                            border: "1px solid #ECEEF5",
+                            boxShadow: "0 12px 30px rgba(24,39,75,0.12)",
+                            fontSize: "12px",
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="fireCoveragePct"
+                          name="Total FIRE Coverage"
+                          stroke="#3B5BDB"
+                          strokeWidth={2.2}
+                          fill="url(#fireCovGrad)"
+                          dot={{ r: 3, fill: "#3B5BDB", strokeWidth: 0 }}
+                          activeDot={{ r: 5 }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="fixedCoveragePct"
+                          name={`vs Fixed ${formatLKR(fireSummary.fixedMonthlyExpense, true)}`}
+                          stroke="#20C997"
+                          strokeWidth={1.6}
+                          strokeDasharray="4 3"
+                          dot={false}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="mt-3 pt-3 border-t border-[#F0F2F7] flex items-center gap-4 flex-wrap text-[11.5px] text-[#5A6478]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-0.5 bg-[#3B5BDB]" />
+                      Total Obligations Coverage
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-4 h-0.5 border-t-2 border-dashed border-[#20C997]" />
+                      Fixed Living Coverage
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              {/* Row 4: Monthly FIRE Ledger Table */}
+              <section className="beta-card overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#F0F2F7] flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[14px] font-bold text-[#1A1D29]">
+                      Monthly FIRE Ledger
+                    </h2>
+                    <p className="text-[11.5px] text-[#8A94A6]">
+                      Passive income against fixed monthly expense, vehicle loan payments &amp; OD settlements
+                    </p>
+                  </div>
+                  <span className="text-[11.5px] text-[#8A94A6] tabular-nums">
+                    {sortedFire.length} months
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[12px] border-collapse">
+                    <thead>
+                      <tr className="bg-[#F9FAFD] border-b border-[#ECEEF5] text-[10.5px] font-semibold uppercase tracking-wider text-[#8A94A6]">
+                        {(
+                          [
+                            { key: "yearMonth", label: "Month", align: "left" },
+                            { key: "passiveIncome", label: "Passive Income", align: "right" },
+                            { key: "fixedExpense", label: "Fixed Expense", align: "right" },
+                            { key: "vehicleLoan", label: "Vehicle Loan", align: "right" },
+                            { key: "odSettlements", label: "OD Settlements", align: "right" },
+                            { key: "totalObligations", label: "Total Obligations", align: "right" },
+                            { key: "netSurplus", label: "Surplus / Gap", align: "right" },
+                            { key: "fireCoveragePct", label: "FIRE %", align: "right" },
+                          ] as const
+                        ).map((col) => (
+                          <th
+                            key={col.key}
+                            onClick={() => toggleFireSort(col.key)}
+                            className={`px-3 py-2.5 cursor-pointer select-none hover:text-[#1A1D29] ${
+                              col.align === "left" ? "text-left" : "text-right"
+                            } ${fireSortKey === col.key ? "text-[#3B5BDB]" : ""}`}
+                          >
+                            <span
+                              className={`inline-flex items-center gap-1 ${
+                                col.align === "right" ? "justify-end" : ""
+                              }`}
+                            >
+                              {col.label}
+                              <SortIcon
+                                active={fireSortKey === col.key}
+                                dir={fireSortDir}
+                              />
+                            </span>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F0F2F7]">
+                      {sortedFire.map((m) => (
+                        <tr
+                          key={m.yearMonth}
+                          className="hover:bg-[#F9FAFD] transition-colors"
+                        >
+                          <td className="px-3 py-2 font-semibold text-[#1A1D29] whitespace-nowrap">
+                            {m.label}
+                          </td>
+                          <td className="px-3 py-2 text-right font-bold text-[#0CA678] tabular-nums whitespace-nowrap">
+                            {formatLKR(m.passiveIncome, compact)}
+                          </td>
+                          <td className="px-3 py-2 text-right text-[#5A6478] tabular-nums whitespace-nowrap">
+                            {formatLKR(m.fixedExpense, compact)}
+                          </td>
+                          <td className="px-3 py-2 text-right text-[#D97706] font-medium tabular-nums whitespace-nowrap">
+                            {m.vehicleLoan > 0
+                              ? formatLKR(m.vehicleLoan, compact)
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right text-[#7950F2] font-medium tabular-nums whitespace-nowrap">
+                            {m.odSettlements > 0
+                              ? formatLKR(m.odSettlements, compact)
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right font-semibold text-[#1A1D29] tabular-nums whitespace-nowrap">
+                            {formatLKR(m.totalObligations, compact)}
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap ${
+                              m.netSurplus >= 0
+                                ? "text-[#0CA678]"
+                                : "text-[#E03131]"
+                            }`}
+                          >
+                            {formatSignedLKR(m.netSurplus, compact)}
+                          </td>
+                          <td className="px-3 py-2 text-right whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center justify-end rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                                m.fireCoveragePct >= 100
+                                  ? "bg-[#E6FCF5] text-[#0CA678]"
+                                  : m.fireCoveragePct >= 75
+                                  ? "bg-[#FFF8E6] text-[#D97706]"
+                                  : "bg-[#FFF5F5] text-[#E03131]"
+                              }`}
+                            >
+                              {m.fireCoveragePct.toFixed(1)}%
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-[#F6F7FB] border-t border-[#ECEEF5] font-bold text-[#1A1D29]">
+                        <td className="px-3 py-2.5">
+                          Total ({sortedFire.length})
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-[#0CA678] tabular-nums whitespace-nowrap">
+                          {formatLKR(fireSummary.totalPassive, compact)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          {formatLKR(fireSummary.totalFixed, compact)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-[#D97706] tabular-nums whitespace-nowrap">
+                          {formatLKR(fireSummary.totalVehicleLoan, compact)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-[#7950F2] tabular-nums whitespace-nowrap">
+                          {formatLKR(fireSummary.totalOdSettlements, compact)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          {formatLKR(fireSummary.totalObligations, compact)}
+                        </td>
+                        <td
+                          className={`px-3 py-2.5 text-right tabular-nums whitespace-nowrap ${
+                            fireSummary.totalNetSurplus >= 0
+                              ? "text-[#0CA678]"
+                              : "text-[#E03131]"
+                          }`}
+                        >
+                          {formatSignedLKR(fireSummary.totalNetSurplus, compact)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          {fireSummary.overallCoveragePct.toFixed(1)}%
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </section>
+            </>
           )}
         </>
       )}
