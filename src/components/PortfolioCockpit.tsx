@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Activity,
   ArrowLeftRight,
   BarChart3,
   CandlestickChart,
@@ -11,6 +12,7 @@ import {
   Landmark,
   LayoutDashboard,
   Lock,
+  Percent,
   RefreshCw,
   Sun,
   TrendingUp,
@@ -404,8 +406,8 @@ export function PortfolioCockpit({
               />
             ) : (
               <>
-                {/* Row 1: 4 BetaCRM Hero KPI Cards */}
-                <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* Row 1: 6 BetaCRM Hero KPI Cards */}
+                <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <KpiCard
                     label={`Portfolio Value · ${overview.asOfLabel}`}
                     value={formatLKR(kpis.portfolioValue, compact)}
@@ -456,6 +458,57 @@ export function PortfolioCockpit({
                     subtitle={`${kpis.dividendPayoutCount} ${kpis.dividendPayoutCount === 1 ? "payout" : "payouts"} across ${overview.dividendStocks.length} stocks`}
                     tone="violet"
                     icon={<Coins className="w-5 h-5" />}
+                  />
+
+                  <KpiCard
+                    label="XIRR (Money-Weighted)"
+                    value={
+                      kpis.xirrPct !== null ? formatPct(kpis.xirrPct) : "—"
+                    }
+                    deltaText={kpis.xirrPct !== null ? "p.a." : undefined}
+                    deltaPositive={(kpis.xirrPct ?? 0) >= 0}
+                    showDeltaArrow={false}
+                    subtitle={
+                      kpis.xirrPct !== null
+                        ? `Cashflow-timed · incl. dividends · ${kpis.returnPeriodMonths} ${kpis.returnPeriodMonths === 1 ? "mo" : "mos"}`
+                        : "Insufficient valued period for XIRR"
+                    }
+                    tone={(kpis.xirrPct ?? 0) >= 0 ? "mint" : "coral"}
+                    icon={<Percent className="w-5 h-5" />}
+                  />
+
+                  <KpiCard
+                    label="TWRR (Time-Weighted)"
+                    value={
+                      kpis.returnPeriodMonths >= 12
+                        ? kpis.twrrAnnualizedPct !== null
+                          ? formatPct(kpis.twrrAnnualizedPct)
+                          : "—"
+                        : kpis.twrrCumulativePct !== null
+                          ? formatPct(kpis.twrrCumulativePct)
+                          : "—"
+                    }
+                    deltaText={
+                      kpis.returnPeriodMonths >= 12
+                        ? kpis.twrrCumulativePct !== null
+                          ? `Cum ${formatPct(kpis.twrrCumulativePct)}`
+                          : undefined
+                        : kpis.twrrAnnualizedPct !== null
+                          ? `Ann ${formatPct(kpis.twrrAnnualizedPct)}`
+                          : undefined
+                    }
+                    deltaPositive={
+                      kpis.returnPeriodMonths >= 12
+                        ? (kpis.twrrCumulativePct ?? 0) >= 0
+                        : (kpis.twrrAnnualizedPct ?? 0) >= 0
+                    }
+                    subtitle={
+                      kpis.twrrCumulativePct !== null
+                        ? `${kpis.returnPeriodMonths >= 12 ? "Annualized p.a." : "Cumulative"} · ${kpis.returnPeriodMonths} ${kpis.returnPeriodMonths === 1 ? "mo" : "mos"} · incl. dividends`
+                        : "Insufficient valued period for TWRR"
+                    }
+                    tone={(kpis.twrrCumulativePct ?? 0) >= 0 ? "cyan" : "coral"}
+                    icon={<Activity className="w-5 h-5" />}
                   />
                 </section>
 

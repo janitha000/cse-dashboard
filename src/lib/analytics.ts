@@ -98,6 +98,133 @@ export type MonthlyOverviewRow = {
   hasValuation: boolean;
 };
 
+type CashFlowPoint = {
+  date: Date;
+  amount: number; // negative = outflow (investment), positive = inflow (withdrawal/dividend/ending value)
+};
+
+function ymStartDate(ym: string): Date {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 1));
+}
+
+function ymMidDate(ym: string): Date {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 15));
+}
+
+function ymEndDate(ym: string): Date {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0));
+}
+
+/**
+ * Computes annualized XIRR (%) from dated cash flows using Newton-Raphson
+ * with a bracketed bisection fallback. Returns null if no valid rate exists.
+ */
+export function computeXirr(cashFlows: CashFlowPoint[]): number | null {
+  const valid = cashFlows
+    .filter((cf) => Number.isFinite(cf.amount) && Math.abs(cf.amount) > 1e-6)
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+
+  if (valid.length < 2) return null;
+
+  const hasPos = valid.some((cf) => cf.amount > 0);
+  const hasNeg = valid.some((cf) => cf.amount < 0);
+  if (!hasPos || !hasNeg) return null;
+
+  const t0 = valid[0].date.getTime();
+  const msPerDay = 1000 * 60 * 60 * 24;
+  const totalDays = (valid[valid.length - 1].date.getTime() - t0) / msPerDay;
+  if (totalDays < 15) return null;
+
+  const years = valid.map((cf) => (cf.date.getTime() - t0) / (msPerDay * 365));
+  const amounts = valid.map((cf) => cf.amount);
+  const scale = Math.max(...amounts.map((a) => Math.abs(a)), 1);
+
+  const npv = (rate: number): number => {
+    const base = 1 + rate;
+    if (base <= 0) return Number.NaN;
+    let sum = 0;
+    for (let i = 0; i < amounts.length; i++) {
+      sum += amounts[i] / Math.pow(base, years[i]);
+    }
+    return sum;
+  };
+
+  const dNpv = (rate: number): number => {
+    const base = 1 + rate;
+    if (base <= 0) return Number.NaN;
+    let sum = 0;
+    for (let i = 0; i < amounts.length; i++) {
+      if (years[i] === 0) continue;
+      sum -= (years[i] * amounts[i]) / Math.pow(base, years[i] + 1);
+    }
+    return sum;
+  };
+
+  const isConverged = (rate: number): boolean => {
+    if (!Number.isFinite(rate) || rate <= -0.99 || rate > 10) return false;
+    const val = npv(rate);
+    return Number.isFinite(val) && Math.abs(val) / scale < 1e-6;
+  };
+
+  for (const guess of [0.1, 0.0, -0.2, 0.5]) {
+    let r = guess;
+    for (let iter = 0; iter < 60; iter++) {
+      const f = npv(r);
+      const df = dNpv(r);
+      if (!Number.isFinite(f) || !Number.isFinite(df) || Math.abs(df) < 1e-12) {
+        break;
+      }
+      const next = r - f / df;
+      if (!Number.isFinite(next) || next <= -0.9999 || next > 50) {
+        break;
+      }
+      if (Math.abs(next - r) < 1e-8 && isConverged(next)) {
+        return next * 100;
+      }
+      r = next;
+    }
+    if (isConverged(r)) {
+      return r * 100;
+    }
+  }
+
+  // Bisection fallback across [-95%, +1000%]
+  const grid = [
+    -0.95, -0.8, -0.6, -0.4, -0.2, -0.1, 0.0, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0,
+    10.0,
+  ];
+  for (let i = 0; i < grid.length - 1; i++) {
+    let lo = grid[i];
+    let hi = grid[i + 1];
+    let fLo = npv(lo);
+    const fHi = npv(hi);
+    if (!Number.isFinite(fLo) || !Number.isFinite(fHi)) continue;
+    if (fLo === 0) return lo * 100;
+    if (fLo * fHi > 0) continue;
+
+    for (let step = 0; step < 80; step++) {
+      const mid = (lo + hi) / 2;
+      const fMid = npv(mid);
+      if (!Number.isFinite(fMid)) break;
+      if (Math.abs(fMid) / scale < 1e-7 || hi - lo < 1e-8) {
+        return mid * 100;
+      }
+      if (fLo * fMid <= 0) {
+        hi = mid;
+      } else {
+        lo = mid;
+        fLo = fMid;
+      }
+    }
+    return ((lo + hi) / 2) * 100;
+  }
+
+  return null;
+}
+
 export type ComputedRealizedTrade = StockRealizedGain & {
   proratedBuyCost: number;
   absoluteGain: number;
@@ -147,6 +274,10 @@ export type PortfolioOverviewData = {
     netCashReturn: number;
     realizedSharePct: number;
     dividendSharePct: number;
+    xirrPct: number | null;
+    twrrCumulativePct: number | null;
+    twrrAnnualizedPct: number | null;
+    returnPeriodMonths: number;
   };
   monthlyRows: MonthlyOverviewRow[];
   dividendStocks: ComputedDividendStock[];
@@ -281,7 +412,13 @@ export function buildPortfolioOverview(
   let prevEndTotalVal = 0;
   let prevInvestedCost = 0;
 
-  const fullMonthlyRows: MonthlyOverviewRow[] = allYMs.map((ym) => {
+  type InternalMonthlyRow = MonthlyOverviewRow & {
+    _startVal: number;
+    _effectiveFlow: number;
+    _hadPriorValuation: boolean;
+  };
+
+  const fullMonthlyRows: InternalMonthlyRow[] = allYMs.map((ym) => {
     const fy = yearMonthToFY(ym);
     const snap = snapByYM.get(ym);
     const metric = metricByYM.get(ym);
@@ -334,25 +471,29 @@ export function buildPortfolioOverview(
     const netCapitalFlow = totalAdded - totalSold;
 
     // Organic monthly growth: (End Value - Start Value) - Net Capital Flow
-    const startVal =
-      prevEndTotalVal > 0
-        ? prevEndTotalVal
-        : dailyInMonth.length > 0
-          ? dailyInMonth[0].portfolio_value
-          : investedCost;
+    const hadPriorValuation = prevEndTotalVal > 0;
+    const startVal = hadPriorValuation
+      ? prevEndTotalVal
+      : dailyInMonth.length > 0
+        ? dailyInMonth[0].portfolio_value
+        : investedCost;
 
     let organicGrowth = 0;
     let organicGrowthPct = 0;
+    let effectiveFlow = 0;
     if (hasValuation && startVal > 0) {
-      if (prevEndTotalVal > 0 && hasExplicitFlow) {
-        organicGrowth = totalAccountValue - startVal - netCapitalFlow;
-      } else if (prevEndTotalVal > 0) {
+      if (hadPriorValuation && hasExplicitFlow) {
+        effectiveFlow = netCapitalFlow;
+        organicGrowth = totalAccountValue - startVal - effectiveFlow;
+      } else if (hadPriorValuation) {
         const impliedFlow =
           investedCost > 0 && prevInvestedCost > 0
             ? investedCost - prevInvestedCost
             : 0;
-        organicGrowth = totalAccountValue - startVal - impliedFlow;
+        effectiveFlow = impliedFlow;
+        organicGrowth = totalAccountValue - startVal - effectiveFlow;
       } else {
+        effectiveFlow = 0;
         organicGrowth = unrealizedGain;
       }
       organicGrowthPct = (organicGrowth / startVal) * 100;
@@ -399,12 +540,15 @@ export function buildPortfolioOverview(
       dividends,
       netCashReturn,
       hasValuation,
+      _startVal: startVal,
+      _effectiveFlow: effectiveFlow,
+      _hadPriorValuation: hadPriorValuation,
     };
   });
 
   // 5. Filter to selectedFY and recompute cumulative growth within scope
   let runningCumulativeGrowth = 0;
-  const monthlyRows = fullMonthlyRows
+  const scopedInternalRows = fullMonthlyRows
     .filter((r) => selectedFY === "ALL" || r.financialYear === selectedFY)
     .map((r) => {
       if (r.hasValuation) {
@@ -415,6 +559,11 @@ export function buildPortfolioOverview(
         cumulativeGrowth: runningCumulativeGrowth,
       };
     });
+
+  const monthlyRows: MonthlyOverviewRow[] = scopedInternalRows.map(
+    ({ _startVal: _s, _effectiveFlow: _f, _hadPriorValuation: _p, ...row }) =>
+      row
+  );
 
   // 6. Dividend Yield by Stock — matches Vault StocksDashboard.tsx (fyDividends + snapshot cost base)
   // Using data.dividends as the primary source ensures per-stock dividends sum identically to the KPI total.
@@ -627,6 +776,93 @@ export function buildPortfolioOverview(
   const dividendSharePct =
     absCashSum > 0 ? (Math.abs(totalDividends) / absCashSum) * 100 : 50;
 
+  // 8. Portfolio TWRR (Modified Dietz chain-linked monthly total return, incl. dividends)
+  //    & XIRR (Money-weighted annualized return across period cash flows & dividends)
+  const scopedValuedInternal = scopedInternalRows.filter((r) => r.hasValuation);
+  const returnPeriodMonths = scopedValuedInternal.length;
+
+  let twrrCumulativePct: number | null = null;
+  let twrrAnnualizedPct: number | null = null;
+  let xirrPct: number | null = null;
+
+  if (returnPeriodMonths > 0) {
+    let twrrFactor = 1;
+    let validSubPeriods = 0;
+
+    for (const r of scopedValuedInternal) {
+      const base =
+        r._startVal + 0.5 * r._effectiveFlow > 0
+          ? r._startVal + 0.5 * r._effectiveFlow
+          : r._startVal > 0
+            ? r._startVal
+            : r.investedCost;
+      if (base > 0) {
+        const subReturn = (r.organicGrowth + r.dividends) / base;
+        if (Number.isFinite(subReturn) && 1 + subReturn > 0) {
+          twrrFactor *= 1 + subReturn;
+          validSubPeriods += 1;
+        }
+      }
+    }
+
+    if (validSubPeriods > 0) {
+      twrrCumulativePct = (twrrFactor - 1) * 100;
+      if (validSubPeriods >= 2 && twrrFactor > 0) {
+        twrrAnnualizedPct =
+          (Math.pow(twrrFactor, 12 / validSubPeriods) - 1) * 100;
+      }
+    }
+
+    // Build XIRR cash flow schedule:
+    //  - Initial portfolio value (or cost basis) as negative outflow at start of first month
+    //  - Monthly net capital flows (BUY = outflow, SELL = inflow) at mid-month
+    //  - Monthly dividends received as positive inflows at mid-month
+    //  - Ending total account value (portfolio + cash) as positive terminal inflow at end of last month
+    const firstValued = scopedValuedInternal[0];
+    const lastValued = scopedValuedInternal[scopedValuedInternal.length - 1];
+    const xirrFlows: CashFlowPoint[] = [];
+
+    const initialOutflow =
+      firstValued._startVal > 0
+        ? firstValued._startVal
+        : firstValued.investedCost > 0
+          ? firstValued.investedCost
+          : firstValued.portfolioValue;
+
+    if (initialOutflow > 0) {
+      xirrFlows.push({
+        date: ymStartDate(firstValued.yearMonth),
+        amount: -initialOutflow,
+      });
+    }
+
+    for (const r of scopedValuedInternal) {
+      const mid = ymMidDate(r.yearMonth);
+      if (r._effectiveFlow !== 0) {
+        xirrFlows.push({
+          date: mid,
+          amount: -r._effectiveFlow,
+        });
+      }
+      if (r.dividends > 0) {
+        xirrFlows.push({
+          date: mid,
+          amount: r.dividends,
+        });
+      }
+    }
+
+    const terminalInflow = lastValued.portfolioValue + lastValued.cashAvailable;
+    if (terminalInflow > 0) {
+      xirrFlows.push({
+        date: ymEndDate(lastValued.yearMonth),
+        amount: terminalInflow,
+      });
+    }
+
+    xirrPct = computeXirr(xirrFlows);
+  }
+
   return {
     availableFYs,
     selectedFY,
@@ -654,6 +890,10 @@ export function buildPortfolioOverview(
       netCashReturn,
       realizedSharePct,
       dividendSharePct,
+      xirrPct,
+      twrrCumulativePct,
+      twrrAnnualizedPct,
+      returnPeriodMonths,
     },
     monthlyRows,
     dividendStocks,

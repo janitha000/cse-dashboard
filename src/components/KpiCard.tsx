@@ -3,7 +3,7 @@
 import React from "react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 
-type Tone = "cobalt" | "mint" | "amber" | "violet" | "coral";
+type Tone = "cobalt" | "mint" | "amber" | "violet" | "coral" | "cyan";
 
 const TONE_MAP: Record<Tone, { bg: string; icon: string }> = {
   cobalt: { bg: "bg-[#EEF2FF]", icon: "text-[#3B5BDB]" },
@@ -11,6 +11,7 @@ const TONE_MAP: Record<Tone, { bg: string; icon: string }> = {
   amber: { bg: "bg-[#FFF8E6]", icon: "text-[#D97706]" },
   violet: { bg: "bg-[#F3F0FF]", icon: "text-[#6741D9]" },
   coral: { bg: "bg-[#FFEAEA]", icon: "text-[#E03131]" },
+  cyan: { bg: "bg-[#E3FAFC]", icon: "text-[#0C8599]" },
 };
 
 interface KpiCardProps {
@@ -18,6 +19,7 @@ interface KpiCardProps {
   value: string;
   deltaText?: string;
   deltaPositive?: boolean;
+  showDeltaArrow?: boolean;
   subtitle: string;
   tone: Tone;
   icon: React.ReactNode;
@@ -28,6 +30,7 @@ export function KpiCard({
   value,
   deltaText,
   deltaPositive = true,
+  showDeltaArrow = true,
   subtitle,
   tone,
   icon,
@@ -53,11 +56,12 @@ export function KpiCard({
                   : "bg-[#FFEAEA] text-[#E03131]"
               }`}
             >
-              {deltaPositive ? (
-                <ArrowUpRight className="w-3 h-3" />
-              ) : (
-                <ArrowDownRight className="w-3 h-3" />
-              )}
+              {showDeltaArrow &&
+                (deltaPositive ? (
+                  <ArrowUpRight className="w-3 h-3" />
+                ) : (
+                  <ArrowDownRight className="w-3 h-3" />
+                ))}
               {deltaText}
             </span>
           )}
