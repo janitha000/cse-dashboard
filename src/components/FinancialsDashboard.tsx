@@ -66,6 +66,7 @@ type FireSortKey =
   | "fixedExpense"
   | "vehicleLoan"
   | "odSettlements"
+  | "odInterest"
   | "totalObligations"
   | "netSurplus"
   | "fireCoveragePct";
@@ -2220,7 +2221,7 @@ export function FinancialsDashboard({
                     Monthly FIRE Tracker
                   </div>
                   <div className="text-[11px] text-[#8A94A6]">
-                    Passive Income vs Fixed Expense + Vehicle Loan + OD Settlements
+                    Passive Income vs Fixed Expense + Vehicle Loan + OD Settlements &amp; Interest
                   </div>
                 </div>
               </div>
@@ -2337,7 +2338,7 @@ export function FinancialsDashboard({
                   deltaText={`Total ${formatLKR(fireSummary.totalObligations, compact)}`}
                   deltaPositive={false}
                   showDeltaArrow={false}
-                  subtitle={`Fixed ${formatLKR(fireSummary.totalFixed, compact)} · Loan ${formatLKR(fireSummary.totalVehicleLoan, compact)} · OD ${formatLKR(fireSummary.totalOdSettlements, compact)}`}
+                  subtitle={`Fixed ${formatLKR(fireSummary.totalFixed, compact)} · Loan ${formatLKR(fireSummary.totalVehicleLoan, compact)} · OD ${formatLKR(fireSummary.totalOdTotal, compact)}`}
                   tone="amber"
                   icon={<Receipt className="w-5 h-5" />}
                 />
@@ -2366,7 +2367,7 @@ export function FinancialsDashboard({
                         Passive Income vs Monthly Obligations
                       </h2>
                       <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
-                        Monthly passive income compared side-by-side against Fixed Expense, Vehicle Loan &amp; OD Settlements
+                        Monthly passive income compared side-by-side against Fixed Expense, Vehicle Loan &amp; OD (Settlements + Interest)
                       </p>
                     </div>
                   </div>
@@ -2476,6 +2477,28 @@ export function FinancialsDashboard({
                                       ))}
                                     </div>
                                   )}
+                                  <div className="flex justify-between gap-4">
+                                    <span className="text-[#5A6478]">OD Interest</span>
+                                    <span className="tabular-nums font-medium text-[#E64980]">
+                                      {p.odInterest > 0
+                                        ? formatLKR(p.odInterest, false)
+                                        : "—"}
+                                    </span>
+                                  </div>
+                                  {p.odInterestItems.length > 0 && (
+                                    <div className="pl-2 space-y-0.5 text-[10.5px] text-[#8A94A6]">
+                                      {p.odInterestItems.map((item, i) => (
+                                        <div key={i} className="flex justify-between gap-2">
+                                          <span className="truncate">
+                                            {item.loanName} ({item.date})
+                                          </span>
+                                          <span className="tabular-nums shrink-0">
+                                            {formatLKR(item.amount, true)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
 
                                 <div className="pt-1 border-t border-[#F0F2F7] space-y-0.5">
@@ -2531,6 +2554,13 @@ export function FinancialsDashboard({
                           stackId="obligation"
                           name="OD Settlements"
                           fill="#7950F2"
+                          maxBarSize={20}
+                        />
+                        <Bar
+                          dataKey="odInterest"
+                          stackId="obligation"
+                          name="OD Interest"
+                          fill="#E64980"
                           radius={[4, 4, 0, 0]}
                           maxBarSize={20}
                         />
@@ -2554,6 +2584,10 @@ export function FinancialsDashboard({
                     <span className="inline-flex items-center gap-1.5">
                       <span className="w-2.5 h-2.5 rounded-sm bg-[#7950F2]" />
                       OD Settlements
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#E64980]" />
+                      OD Interest
                     </span>
                   </div>
                 </div>
@@ -2651,7 +2685,7 @@ export function FinancialsDashboard({
                         Monthly FIRE Surplus / Shortfall
                       </h2>
                       <p className="text-[11.5px] text-[#8A94A6] mt-0.5">
-                        Passive Income minus (Fixed Expense + Vehicle Loan + OD Settlements)
+                        Passive Income minus (Fixed Expense + Vehicle Loan + OD Settlements &amp; Interest)
                       </p>
                     </div>
                     <span
@@ -2847,7 +2881,7 @@ export function FinancialsDashboard({
                       Monthly FIRE Ledger
                     </h2>
                     <p className="text-[11.5px] text-[#8A94A6]">
-                      Passive income against fixed monthly expense, vehicle loan payments &amp; OD settlements
+                      Passive income against fixed monthly expense, vehicle loan payments &amp; OD settlements + interest
                     </p>
                   </div>
                   <span className="text-[11.5px] text-[#8A94A6] tabular-nums">
@@ -2866,6 +2900,7 @@ export function FinancialsDashboard({
                             { key: "fixedExpense", label: "Fixed Expense", align: "right" },
                             { key: "vehicleLoan", label: "Vehicle Loan", align: "right" },
                             { key: "odSettlements", label: "OD Settlements", align: "right" },
+                            { key: "odInterest", label: "OD Interest", align: "right" },
                             { key: "totalObligations", label: "Total Obligations", align: "right" },
                             { key: "netSurplus", label: "Surplus / Gap", align: "right" },
                             { key: "fireCoveragePct", label: "FIRE %", align: "right" },
@@ -2918,6 +2953,11 @@ export function FinancialsDashboard({
                               ? formatLKR(m.odSettlements, compact)
                               : "—"}
                           </td>
+                          <td className="px-3 py-2 text-right text-[#E64980] font-medium tabular-nums whitespace-nowrap">
+                            {m.odInterest > 0
+                              ? formatLKR(m.odInterest, compact)
+                              : "—"}
+                          </td>
                           <td className="px-3 py-2 text-right font-semibold text-[#1A1D29] tabular-nums whitespace-nowrap">
                             {formatLKR(m.totalObligations, compact)}
                           </td>
@@ -2962,6 +3002,9 @@ export function FinancialsDashboard({
                         </td>
                         <td className="px-3 py-2.5 text-right text-[#7950F2] tabular-nums whitespace-nowrap">
                           {formatLKR(fireSummary.totalOdSettlements, compact)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-[#E64980] tabular-nums whitespace-nowrap">
+                          {formatLKR(fireSummary.totalOdInterest, compact)}
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
                           {formatLKR(fireSummary.totalObligations, compact)}

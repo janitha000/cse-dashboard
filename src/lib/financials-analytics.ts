@@ -762,6 +762,7 @@ export type MonthlyFireOdItem = {
   loanName: string;
   date: string;
   amount: number;
+  kind: "settlement" | "interest";
   note?: string;
 };
 
@@ -773,12 +774,15 @@ export type MonthlyFirePoint = {
   fixedExpense: number;
   vehicleLoan: number;
   odSettlements: number;
+  odInterest: number;
+  odTotal: number;
   totalObligations: number;
   netSurplus: number; // passiveIncome - totalObligations
   fireCoveragePct: number; // (passiveIncome / totalObligations) * 100
   fixedCoveragePct: number; // (passiveIncome / fixedExpense) * 100
   vehicleLoanItems: MonthlyFireLoanItem[];
   odSettlementItems: MonthlyFireOdItem[];
+  odInterestItems: MonthlyFireOdItem[];
 };
 
 export type MonthlyFireSummary = {
@@ -790,6 +794,8 @@ export type MonthlyFireSummary = {
   totalFixed: number;
   totalVehicleLoan: number;
   totalOdSettlements: number;
+  totalOdInterest: number;
+  totalOdTotal: number;
   totalObligations: number;
   avgMonthlyObligations: number;
   totalNetSurplus: number;
@@ -894,6 +900,8 @@ export function buildMonthlyFireSummary(
 
     let odSettlementTotal = 0;
     const odSettlementItems: MonthlyFireOdItem[] = [];
+    let odInterestTotal = 0;
+    const odInterestItems: MonthlyFireOdItem[] = [];
 
     for (const od of overdraftLoans) {
       for (const s of od.settlements || []) {
@@ -906,7 +914,24 @@ export function buildMonthlyFireSummary(
               loanName: od.name || "Overdraft",
               date: s.date,
               amount: amt,
+              kind: "settlement",
               note: s.note || s.description,
+            });
+          }
+        }
+      }
+      for (const intr of od.interestAccruals || []) {
+        const iYM = parseDateToYearMonth(intr.date);
+        if (iYM && compareYM(iYM, targetYM) === 0) {
+          const amt = Number(intr.amount) || 0;
+          if (amt > 0) {
+            odInterestTotal += amt;
+            odInterestItems.push({
+              loanName: od.name || "Overdraft",
+              date: intr.date,
+              amount: amt,
+              kind: "interest",
+              note: intr.note || intr.description,
             });
           }
         }
@@ -914,7 +939,8 @@ export function buildMonthlyFireSummary(
     }
 
     const fixedExpense = Math.max(0, fixedMonthlyExpense);
-    const totalObligations = fixedExpense + vehicleLoanTotal + odSettlementTotal;
+    const odTotal = odSettlementTotal + odInterestTotal;
+    const totalObligations = fixedExpense + vehicleLoanTotal + odTotal;
     const passiveIncome = m.totalPassive;
     const netSurplus = passiveIncome - totalObligations;
     const fireCoveragePct =
@@ -930,12 +956,15 @@ export function buildMonthlyFireSummary(
       fixedExpense,
       vehicleLoan: vehicleLoanTotal,
       odSettlements: odSettlementTotal,
+      odInterest: odInterestTotal,
+      odTotal,
       totalObligations,
       netSurplus,
       fireCoveragePct,
       fixedCoveragePct,
       vehicleLoanItems,
       odSettlementItems,
+      odInterestItems,
     };
   });
 
@@ -944,7 +973,9 @@ export function buildMonthlyFireSummary(
   const totalFixed = months.reduce((s, m) => s + m.fixedExpense, 0);
   const totalVehicleLoan = months.reduce((s, m) => s + m.vehicleLoan, 0);
   const totalOdSettlements = months.reduce((s, m) => s + m.odSettlements, 0);
-  const totalObligations = totalFixed + totalVehicleLoan + totalOdSettlements;
+  const totalOdInterest = months.reduce((s, m) => s + m.odInterest, 0);
+  const totalOdTotal = totalOdSettlements + totalOdInterest;
+  const totalObligations = totalFixed + totalVehicleLoan + totalOdTotal;
   const totalNetSurplus = totalPassive - totalObligations;
 
   const avgMonthlyPassive = totalMonths > 0 ? totalPassive / totalMonths : 0;
@@ -1002,6 +1033,12 @@ export function buildMonthlyFireSummary(
       value: totalOdSettlements,
       color: "#7950F2",
     },
+    {
+      key: "odInterest",
+      name: "OD Interest",
+      value: totalOdInterest,
+      color: "#E64980",
+    },
   ];
 
   const obligationSlices: AllocationSlice[] = rawSlices
@@ -1022,6 +1059,8 @@ export function buildMonthlyFireSummary(
     totalFixed,
     totalVehicleLoan,
     totalOdSettlements,
+    totalOdInterest,
+    totalOdTotal,
     totalObligations,
     avgMonthlyObligations,
     totalNetSurplus,
