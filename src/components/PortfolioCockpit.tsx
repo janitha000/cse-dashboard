@@ -470,7 +470,7 @@ export function PortfolioCockpit({
                     showDeltaArrow={false}
                     subtitle={
                       kpis.xirrPct !== null
-                        ? `Cashflow-timed · incl. dividends · ${kpis.returnPeriodMonths} ${kpis.returnPeriodMonths === 1 ? "mo" : "mos"}`
+                        ? `External deposits · net div (15% WHT) · ${kpis.returnPeriodMonths} ${kpis.returnPeriodMonths === 1 ? "mo" : "mos"}`
                         : "Insufficient valued period for XIRR"
                     }
                     tone={(kpis.xirrPct ?? 0) >= 0 ? "mint" : "coral"}
@@ -504,7 +504,7 @@ export function PortfolioCockpit({
                     }
                     subtitle={
                       kpis.twrrCumulativePct !== null
-                        ? `${kpis.returnPeriodMonths >= 12 ? "Annualized p.a." : "Cumulative"} · ${kpis.returnPeriodMonths} ${kpis.returnPeriodMonths === 1 ? "mo" : "mos"} · incl. dividends`
+                        ? `${kpis.returnPeriodMonths >= 12 ? "Annualized p.a." : "Cumulative"} · ${kpis.returnPeriodMonths} ${kpis.returnPeriodMonths === 1 ? "mo" : "mos"} · external flows`
                         : "Insufficient valued period for TWRR"
                     }
                     tone={(kpis.twrrCumulativePct ?? 0) >= 0 ? "cyan" : "coral"}

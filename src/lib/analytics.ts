@@ -415,7 +415,9 @@ export function buildPortfolioOverview(
   type InternalMonthlyRow = MonthlyOverviewRow & {
     _startVal: number;
     _effectiveFlow: number;
+    _hasExplicitFlow: boolean;
     _hadPriorValuation: boolean;
+    _moneyOut: number;
   };
 
   const fullMonthlyRows: InternalMonthlyRow[] = allYMs.map((ym) => {
@@ -542,7 +544,9 @@ export function buildPortfolioOverview(
       hasValuation,
       _startVal: startVal,
       _effectiveFlow: effectiveFlow,
+      _hasExplicitFlow: hasExplicitFlow,
       _hadPriorValuation: hadPriorValuation,
+      _moneyOut: snap?.moneyOut || 0,
     };
   });
 
@@ -561,8 +565,14 @@ export function buildPortfolioOverview(
     });
 
   const monthlyRows: MonthlyOverviewRow[] = scopedInternalRows.map(
-    ({ _startVal: _s, _effectiveFlow: _f, _hadPriorValuation: _p, ...row }) =>
-      row
+    ({
+      _startVal: _s,
+      _effectiveFlow: _f,
+      _hasExplicitFlow: _e,
+      _hadPriorValuation: _p,
+      _moneyOut: _m,
+      ...row
+    }) => row
   );
 
   // 6. Dividend Yield by Stock — matches Vault StocksDashboard.tsx (fyDividends + snapshot cost base)
@@ -776,8 +786,11 @@ export function buildPortfolioOverview(
   const dividendSharePct =
     absCashSum > 0 ? (Math.abs(totalDividends) / absCashSum) * 100 : 50;
 
-  // 8. Portfolio TWRR (Modified Dietz chain-linked monthly total return, incl. dividends)
-  //    & XIRR (Money-weighted annualized return across period cash flows & dividends)
+  // 8. Portfolio TWRR & XIRR using reconstructed External Cash Flows only:
+  //    Net Cash = SELL Proceeds + Net Dividends (after 15% WHT) - BUY Cost (incl. fees).
+  //    Only negative Net Cash periods count as external bank deposits; explicit Vault moneyOut
+  //    entries count as external withdrawals.
+  const DIVIDEND_WHT_MULTIPLIER = 0.85; // 15% Sri Lanka dividend WHT
   const scopedValuedInternal = scopedInternalRows.filter((r) => r.hasValuation);
   const returnPeriodMonths = scopedValuedInternal.length;
 
@@ -789,19 +802,42 @@ export function buildPortfolioOverview(
     let twrrFactor = 1;
     let validSubPeriods = 0;
 
+    const getExternalFlows = (r: InternalMonthlyRow) => {
+      const netDividends = r.dividends * DIVIDEND_WHT_MULTIPLIER;
+      const reconstructedNetCash = r._hasExplicitFlow
+        ? r.totalSold + netDividends - r.totalAdded
+        : netDividends - r._effectiveFlow;
+      const externalDeposit =
+        reconstructedNetCash < 0 ? -reconstructedNetCash : 0;
+      const externalWithdrawal = r._moneyOut > 0 ? r._moneyOut : 0;
+      return { netDividends, externalDeposit, externalWithdrawal };
+    };
+
     for (const r of scopedValuedInternal) {
-      const base =
-        r._startVal + 0.5 * r._effectiveFlow > 0
-          ? r._startVal + 0.5 * r._effectiveFlow
-          : r._startVal > 0
-            ? r._startVal
-            : r.investedCost;
-      if (base > 0) {
-        const subReturn = (r.organicGrowth + r.dividends) / base;
-        if (Number.isFinite(subReturn) && 1 + subReturn > 0) {
-          twrrFactor *= 1 + subReturn;
-          validSubPeriods += 1;
+      const { netDividends, externalDeposit, externalWithdrawal } =
+        getExternalFlows(r);
+      const totalAccountValue = r.portfolioValue + r.cashAvailable;
+
+      let subReturn: number | null = null;
+      if (r._hadPriorValuation && r._startVal > 0) {
+        const netExternalInflow = externalDeposit - externalWithdrawal;
+        const base =
+          r._startVal + 0.5 * netExternalInflow > 0
+            ? r._startVal + 0.5 * netExternalInflow
+            : r._startVal;
+        if (base > 0) {
+          subReturn = (totalAccountValue - r._startVal - netExternalInflow) / base;
         }
+      } else {
+        const base = r._startVal > 0 ? r._startVal : r.investedCost;
+        if (base > 0) {
+          subReturn = (r.organicGrowth + netDividends) / base;
+        }
+      }
+
+      if (subReturn !== null && Number.isFinite(subReturn) && 1 + subReturn > 0) {
+        twrrFactor *= 1 + subReturn;
+        validSubPeriods += 1;
       }
     }
 
@@ -813,10 +849,10 @@ export function buildPortfolioOverview(
       }
     }
 
-    // Build XIRR cash flow schedule:
+    // Build XIRR cash flow schedule (external bank transfers only):
     //  - Initial portfolio value (or cost basis) as negative outflow at start of first month
-    //  - Monthly net capital flows (BUY = outflow, SELL = inflow) at mid-month
-    //  - Monthly dividends received as positive inflows at mid-month
+    //  - Reconstructed external deposits (negative net cash months) as negative outflows at mid-month
+    //  - Logged Vault withdrawals (moneyOut > 0) as positive inflows at mid-month
     //  - Ending total account value (portfolio + cash) as positive terminal inflow at end of last month
     const firstValued = scopedValuedInternal[0];
     const lastValued = scopedValuedInternal[scopedValuedInternal.length - 1];
@@ -837,17 +873,18 @@ export function buildPortfolioOverview(
     }
 
     for (const r of scopedValuedInternal) {
+      const { externalDeposit, externalWithdrawal } = getExternalFlows(r);
       const mid = ymMidDate(r.yearMonth);
-      if (r._effectiveFlow !== 0) {
+      if (r._hadPriorValuation && externalDeposit > 0) {
         xirrFlows.push({
           date: mid,
-          amount: -r._effectiveFlow,
+          amount: -externalDeposit,
         });
       }
-      if (r.dividends > 0) {
+      if (externalWithdrawal > 0) {
         xirrFlows.push({
           date: mid,
-          amount: r.dividends,
+          amount: externalWithdrawal,
         });
       }
     }
