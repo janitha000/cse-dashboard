@@ -397,10 +397,15 @@ export function buildPortfolioOverview(
   });
 
   const realizedByYM = new Map<string, number>();
+  const realizedSellProceedsByYM = new Map<string, number>();
   allRealizedTrades.forEach((t) => {
     realizedByYM.set(
       t.sellYearMonth,
       (realizedByYM.get(t.sellYearMonth) || 0) + t.absoluteGain
+    );
+    realizedSellProceedsByYM.set(
+      t.sellYearMonth,
+      (realizedSellProceedsByYM.get(t.sellYearMonth) || 0) + t.sellAmount
     );
   });
 
@@ -409,8 +414,13 @@ export function buildPortfolioOverview(
   const hasRealizedLedger = allRealizedTrades.length > 0;
 
   // 4. Compute full chronological monthly series (prior-month continuity across FY boundaries)
+  //    Also maintain a chronological running brokerCash ledger so surplus SELL proceeds &
+  //    net dividends (after 15% WHT) carry forward across months instead of being forgotten.
+  const DIVIDEND_WHT_MULTIPLIER = 0.85; // 15% Sri Lanka dividend WHT
   let prevEndTotalVal = 0;
   let prevInvestedCost = 0;
+  let runningBrokerCash = 0;
+  let prevEffectiveTotalVal = 0;
 
   type InternalMonthlyRow = MonthlyOverviewRow & {
     _startVal: number;
@@ -418,6 +428,10 @@ export function buildPortfolioOverview(
     _hasExplicitFlow: boolean;
     _hadPriorValuation: boolean;
     _moneyOut: number;
+    _openingEffectiveTotal: number;
+    _closingEffectiveTotal: number;
+    _externalDeposit: number;
+    _externalWithdrawal: number;
   };
 
   const fullMonthlyRows: InternalMonthlyRow[] = allYMs.map((ym) => {
@@ -518,6 +532,65 @@ export function buildPortfolioOverview(
     const metricDiv = metric?.dividend ?? 0;
     const dividends = ledgerDiv > 0 ? ledgerDiv : metricDiv;
 
+    // Reconstruct running brokerCash & external bank transfers chronologically:
+    //  - Reconcile SELL proceeds across Google Sheet & Vault realizedGains so exits
+    //    logged in Vault (e.g. closed trades missing from the Sheet) still credit brokerCash.
+    //  - Carry surplus cash forward across months so cross-month reinvestments never
+    //    create phantom external bank deposits.
+    const moneyOut = snap?.moneyOut || 0;
+    const netDividends = dividends * DIVIDEND_WHT_MULTIPLIER;
+    const vaultRealizedSold = realizedSellProceedsByYM.get(ym) || 0;
+    const openingEffectiveTotal = hadPriorValuation
+      ? prevEffectiveTotalVal
+      : startVal;
+
+    let externalDeposit = 0;
+    let externalWithdrawal = 0;
+
+    if (hasValuation) {
+      if (hadPriorValuation) {
+        const buyCost = hasExplicitFlow
+          ? totalAdded
+          : Math.max(0, effectiveFlow);
+        const rawSold = hasExplicitFlow
+          ? totalSold
+          : Math.max(0, -effectiveFlow);
+        const sellProceeds = Math.max(rawSold, vaultRealizedSold);
+
+        // 1. Credit internal broker cash inflows (SELL proceeds + net dividends)
+        runningBrokerCash += sellProceeds + netDividends;
+
+        // 2. Fund BUYs from broker cash first; only a shortfall requires a bank deposit
+        runningBrokerCash -= buyCost;
+        if (runningBrokerCash < 0) {
+          externalDeposit = -runningBrokerCash;
+          runningBrokerCash = 0;
+        }
+
+        // 3. Record actual logged bank withdrawals
+        if (moneyOut > 0) {
+          externalWithdrawal = moneyOut;
+          runningBrokerCash = Math.max(0, runningBrokerCash - moneyOut);
+        }
+      } else {
+        // First valued month: initial cost basis is already the starting outflow;
+        // credit first-month net dividends to brokerCash so they carry into month 2.
+        runningBrokerCash = Math.max(cashAvailable, 0) + netDividends;
+        if (moneyOut > 0) {
+          externalWithdrawal = moneyOut;
+          runningBrokerCash = Math.max(0, runningBrokerCash - moneyOut);
+        }
+      }
+    }
+
+    const closingEffectiveTotal = hasValuation
+      ? portfolioValue + Math.max(cashAvailable, runningBrokerCash)
+      : prevEffectiveTotalVal;
+
+    if (hasValuation) {
+      prevEffectiveTotalVal = closingEffectiveTotal;
+    }
+
     const netCashReturn = realizedGain + dividends;
     const [, mNum] = ym.split("-");
 
@@ -546,7 +619,11 @@ export function buildPortfolioOverview(
       _effectiveFlow: effectiveFlow,
       _hasExplicitFlow: hasExplicitFlow,
       _hadPriorValuation: hadPriorValuation,
-      _moneyOut: snap?.moneyOut || 0,
+      _moneyOut: moneyOut,
+      _openingEffectiveTotal: openingEffectiveTotal,
+      _closingEffectiveTotal: closingEffectiveTotal,
+      _externalDeposit: externalDeposit,
+      _externalWithdrawal: externalWithdrawal,
     };
   });
 
@@ -571,6 +648,10 @@ export function buildPortfolioOverview(
       _hasExplicitFlow: _e,
       _hadPriorValuation: _p,
       _moneyOut: _m,
+      _openingEffectiveTotal: _o,
+      _closingEffectiveTotal: _c,
+      _externalDeposit: _d,
+      _externalWithdrawal: _w,
       ...row
     }) => row
   );
@@ -786,11 +867,10 @@ export function buildPortfolioOverview(
   const dividendSharePct =
     absCashSum > 0 ? (Math.abs(totalDividends) / absCashSum) * 100 : 50;
 
-  // 8. Portfolio TWRR & XIRR using reconstructed External Cash Flows only:
-  //    Net Cash = SELL Proceeds + Net Dividends (after 15% WHT) - BUY Cost (incl. fees).
-  //    Only negative Net Cash periods count as external bank deposits; explicit Vault moneyOut
-  //    entries count as external withdrawals.
-  const DIVIDEND_WHT_MULTIPLIER = 0.85; // 15% Sri Lanka dividend WHT
+  // 8. Portfolio TWRR & XIRR using the chronological running brokerCash ledger:
+  //    Surplus SELL proceeds (reconciled with Vault realizedGains) + Net Dividends (15% WHT)
+  //    carry forward across months; only brokerCash shortfalls count as external bank deposits,
+  //    and Vault moneyOut entries count as external withdrawals.
   const scopedValuedInternal = scopedInternalRows.filter((r) => r.hasValuation);
   const returnPeriodMonths = scopedValuedInternal.length;
 
@@ -802,42 +882,23 @@ export function buildPortfolioOverview(
     let twrrFactor = 1;
     let validSubPeriods = 0;
 
-    const getExternalFlows = (r: InternalMonthlyRow) => {
-      const netDividends = r.dividends * DIVIDEND_WHT_MULTIPLIER;
-      const reconstructedNetCash = r._hasExplicitFlow
-        ? r.totalSold + netDividends - r.totalAdded
-        : netDividends - r._effectiveFlow;
-      const externalDeposit =
-        reconstructedNetCash < 0 ? -reconstructedNetCash : 0;
-      const externalWithdrawal = r._moneyOut > 0 ? r._moneyOut : 0;
-      return { netDividends, externalDeposit, externalWithdrawal };
-    };
-
     for (const r of scopedValuedInternal) {
-      const { netDividends, externalDeposit, externalWithdrawal } =
-        getExternalFlows(r);
-      const totalAccountValue = r.portfolioValue + r.cashAvailable;
+      const startTotal = r._openingEffectiveTotal;
+      const endTotal = r._closingEffectiveTotal;
+      const netExternalInflow = r._externalDeposit - r._externalWithdrawal;
+      const base =
+        startTotal + 0.5 * netExternalInflow > 0
+          ? startTotal + 0.5 * netExternalInflow
+          : startTotal > 0
+            ? startTotal
+            : r.investedCost;
 
-      let subReturn: number | null = null;
-      if (r._hadPriorValuation && r._startVal > 0) {
-        const netExternalInflow = externalDeposit - externalWithdrawal;
-        const base =
-          r._startVal + 0.5 * netExternalInflow > 0
-            ? r._startVal + 0.5 * netExternalInflow
-            : r._startVal;
-        if (base > 0) {
-          subReturn = (totalAccountValue - r._startVal - netExternalInflow) / base;
+      if (base > 0) {
+        const subReturn = (endTotal - startTotal - netExternalInflow) / base;
+        if (Number.isFinite(subReturn) && 1 + subReturn > 0) {
+          twrrFactor *= 1 + subReturn;
+          validSubPeriods += 1;
         }
-      } else {
-        const base = r._startVal > 0 ? r._startVal : r.investedCost;
-        if (base > 0) {
-          subReturn = (r.organicGrowth + netDividends) / base;
-        }
-      }
-
-      if (subReturn !== null && Number.isFinite(subReturn) && 1 + subReturn > 0) {
-        twrrFactor *= 1 + subReturn;
-        validSubPeriods += 1;
       }
     }
 
@@ -850,17 +911,17 @@ export function buildPortfolioOverview(
     }
 
     // Build XIRR cash flow schedule (external bank transfers only):
-    //  - Initial portfolio value (or cost basis) as negative outflow at start of first month
-    //  - Reconstructed external deposits (negative net cash months) as negative outflows at mid-month
+    //  - Opening total value (market value + carried broker cash) as negative outflow at period start
+    //  - Reconstructed external deposits (brokerCash shortfalls) as negative outflows at mid-month
     //  - Logged Vault withdrawals (moneyOut > 0) as positive inflows at mid-month
-    //  - Ending total account value (portfolio + cash) as positive terminal inflow at end of last month
+    //  - Closing total value (market value + remaining broker cash) as positive terminal inflow
     const firstValued = scopedValuedInternal[0];
     const lastValued = scopedValuedInternal[scopedValuedInternal.length - 1];
     const xirrFlows: CashFlowPoint[] = [];
 
     const initialOutflow =
-      firstValued._startVal > 0
-        ? firstValued._startVal
+      firstValued._openingEffectiveTotal > 0
+        ? firstValued._openingEffectiveTotal
         : firstValued.investedCost > 0
           ? firstValued.investedCost
           : firstValued.portfolioValue;
@@ -873,23 +934,22 @@ export function buildPortfolioOverview(
     }
 
     for (const r of scopedValuedInternal) {
-      const { externalDeposit, externalWithdrawal } = getExternalFlows(r);
       const mid = ymMidDate(r.yearMonth);
-      if (r._hadPriorValuation && externalDeposit > 0) {
+      if (r._externalDeposit > 0) {
         xirrFlows.push({
           date: mid,
-          amount: -externalDeposit,
+          amount: -r._externalDeposit,
         });
       }
-      if (externalWithdrawal > 0) {
+      if (r._externalWithdrawal > 0) {
         xirrFlows.push({
           date: mid,
-          amount: externalWithdrawal,
+          amount: r._externalWithdrawal,
         });
       }
     }
 
-    const terminalInflow = lastValued.portfolioValue + lastValued.cashAvailable;
+    const terminalInflow = lastValued._closingEffectiveTotal;
     if (terminalInflow > 0) {
       xirrFlows.push({
         date: ymEndDate(lastValued.yearMonth),
